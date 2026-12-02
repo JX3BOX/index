@@ -51,6 +51,7 @@ const moduleMocks = {
 
 const componentModule = { exports: {} };
 vm.runInNewContext(`(function (require, module, exports) { ${compiled}\n})`, {
+    URL,
     location: { href: "https://www.jx3box.com" },
     localStorage,
     console: { ...console, error: () => {}, warn: () => {} },
@@ -89,6 +90,19 @@ function createMatrix() {
     ];
 
     const { matrix, notifications, storage } = createMatrix();
+
+    const preview = { uuid: "preview", client: "all", status: true, is_dev: true, href: "/face/?a=1#/view" };
+    const withDev = [...defaults, preview, { ...preview, uuid: "premium", pro_only: true }];
+    for (const href of [preview.href, "https://www.jx3box.com" + preview.href]) {
+        assert.strictEqual(matrix.getBoxHref({ ...preview, href }), "https://test.jx3box.com" + preview.href);
+    }
+    assert.strictEqual(matrix.getBoxHref({ ...preview, is_dev: false }), preview.href);
+    matrix.buildRawData(withDev, true);
+    assert(matrix.order.includes("premium"), "PRO users should see member entries");
+    matrix.buildRawData(withDev);
+    matrix.buildData({ order: ["premium", "preview", "a", "b", "new"] });
+    assert(matrix.order.includes("preview"), "testing entries are visible without PRO");
+    assert(!matrix.order.includes("premium"), "saved settings must not restore a PRO-only entry");
 
     matrix.buildRawData(defaults);
     matrix.buildData({
@@ -146,7 +160,7 @@ function createMatrix() {
     assert.strictEqual(matrix.options.disabled, true, "saving without changes should still close edit mode");
 
     assert(
-        source.includes(':href="options.disabled ? item.href : null"'),
+        source.includes(':href="options.disabled ? getBoxHref(item) : null"'),
         "edit mode should remove the anchor href instead of navigating to an empty URL"
     );
     assert(source.includes('v-if="shouldShowMark(item)"'), "dot rendering should use per-user read state");

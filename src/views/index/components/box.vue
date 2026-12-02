@@ -76,7 +76,7 @@
                     >
                         <a
                             v-track:click="options.disabled ? 'index.tools.open' : null"
-                            :href="options.disabled ? item.href : null"
+                            :href="options.disabled ? getBoxHref(item) : null"
                             :target="item.href.startsWith('/') ? target : '_blank'"
                             class="m-box-v5__item group"
                             :class="{ 'u-doing': !item.status }"
@@ -88,6 +88,11 @@
                                     :src="getBoxIcon(item.img)"
                                     :class="{ hidden: !canSee(item.uuid) }"
                                 />
+                                <span
+                                    v-if="item.markText?.trim()"
+                                    class="u-mark-label"
+                                    :class="{ 'u-mark-label--warning': item.markStyle?.trim() === 'warning' }"
+                                >{{ item.markText }}</span>
                                 <span v-if="shouldShowMark(item)" class="u-mark-dot"></span>
                             </div>
                             <span class="u-txt">{{ showAbbr ? item.abbr : item.name }}</span>
@@ -228,13 +233,12 @@ export default {
         },
     },
     methods: {
-        buildRawData(raw) {
+        buildRawData(raw, isPro = false) {
             const client = location.href.includes("origin") ? "origin" : "std";
             const source = Array.isArray(raw) ? raw : box;
-            const default_data =
-                source.filter((item) => {
-                    return item.client == "all" ? true : item.client == client;
-                }) || [];
+            const default_data = source.filter(
+                (item) => (item.client === "all" || item.client === client) && (!item.pro_only || isPro)
+            );
             this.default_data = default_data;
             this.data = [...default_data];
 
@@ -254,16 +258,14 @@ export default {
             this.default_order = default_order;
             this.order = [...default_order];
         },
-        init: function () {
-            getMenu("box")
-                .then((res) => {
-                    let _raw = res.data?.data?.val;
-                    this.buildRawData(_raw);
-                })
-                .finally(() => {
-                    this.getBoxSetting();
-                    this.loading = false;
-                });
+        async init() {
+            const [menu, membership] = await Promise.allSettled([
+                getMenu("box"),
+                this.isLogin && User.isPRO(),
+            ]);
+            this.buildRawData(menu.value?.data?.data?.val, membership.value === true);
+            this.getBoxSetting();
+            this.loading = false;
         },
         getBoxSetting: function () {
             let val = localStorage.getItem(KEY);
@@ -526,9 +528,18 @@ export default {
             //     },
             // });
         },
+        getBoxHref(item) {
+            if (!item.is_dev || !item.href) return item.href;
+            try {
+                const url = new URL(item.href, "https://test.jx3box.com/");
+                if (!["http:", "https:"].includes(url.protocol)) return null;
+                return "https://test.jx3box.com" + url.pathname + url.search + url.hash;
+            } catch {
+                return null;
+            }
+        },
         getBoxIcon(val) {
-            const v = val ? String(val).replace(".png", ".svg") : "";
-            return __cdn + "logo/logo-light/" + v;
+            return __cdn + "logo/logo-light/" + (val || "");
         },
     },
     created: function () {
@@ -780,6 +791,29 @@ export default {
         color: #334155;
         line-height: 1.2;
         letter-spacing: -0.02em;
+    }
+
+    .u-mark-label {
+        position: absolute;
+        bottom: -0.35rem;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 0 0.35rem;
+        border: 1px solid #c4b5fd;
+        border-radius: 999px;
+        background: #f5f3ff;
+        color: #5b21b6;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.4;
+        letter-spacing: 0.06em;
+        white-space: nowrap;
+
+        &--warning {
+            border-color: mix(@v4yellow, white, 65%);
+            background: mix(@v4yellow, white, 20%);
+            color: darken(@v4yellow, 32%);
+        }
     }
 
     .u-mark-dot {
