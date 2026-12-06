@@ -126,13 +126,75 @@ import { showRecently } from "@/utils/moment";
 import JX3_EMOTION from "@jx3box/jx3box-emotion";
 import User from "@jx3box/jx3box-common/js/user";
 import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
-const { __postType } = jx3box;
+const { __postType, __wikiType, __appType, __gameType, __sourceType } = jx3box;
 const communityTypes = {
     discuz: "论坛", // 交流讨论
     story: "论坛", // 江湖故事
     guide: "论坛", // 攻略心得
     help: "论坛", // 求助寻觅
 };
+const FEED_TYPE_ALIASES = {
+    dbm_pkg: "pkg",
+    dbm_vpk: "vpk",
+    pvxface: "face",
+    pvxbody: "body",
+    pvxjoke: "joke",
+    pvxemotions: "emotion",
+    post_collection: "collection",
+    question_lib: "question",
+    question_paper: "paper",
+    bbs: "community",
+    discuz: "community",
+    story: "community",
+    guide: "community",
+    help: "community",
+    community_topic: "community",
+    community_reply: "community",
+    community_comment: "community",
+    community_discussion_topic: "community",
+    community_discussion_topic_reply: "community",
+};
+const FEED_SPECIAL_ROUTES = {
+    dbm_item: {
+        label: "元数据",
+        buildLink: (id) => `/dbm/item/${id}`,
+    },
+};
+const KNOWN_FEED_TYPES = new Set([
+    ...Object.keys(__postType ?? {}),
+    ...Object.keys(__wikiType ?? {}),
+    ...Object.keys(__appType ?? {}),
+    ...Object.keys(__gameType ?? {}),
+    ...Object.values(__sourceType ?? {}).flat(),
+]);
+
+function isAnonymousPost(item) {
+    const flag = item?.anonymous ?? item?.is_anonymous ?? 0;
+    return flag === true || Number(flag) === 1;
+}
+
+function resolveFeedTarget(item) {
+    const rawType = String(item?.post_type ?? "").trim();
+    const postId = item?.post_id ?? item?.id ?? "";
+    const special = FEED_SPECIAL_ROUTES[rawType];
+    if (special) {
+        return {
+            link: special.buildLink(postId),
+            typeLabel: special.label,
+        };
+    }
+
+    const normalizedType = FEED_TYPE_ALIASES[rawType] ?? rawType;
+    const isKnown = KNOWN_FEED_TYPES.has(normalizedType);
+    const resolvedType = isKnown ? normalizedType : "community";
+    const typeLabel =
+        communityTypes[rawType] ?? (isKnown ? getTypeLabel(normalizedType) : getTypeLabel(rawType));
+
+    return {
+        link: getLink(resolvedType, postId),
+        typeLabel,
+    };
+}
 
 export default {
     name: "IndexPostsV5",
@@ -206,24 +268,26 @@ export default {
             return itemClient === "all" || itemClient === client;
         },
         normalizeFeedItem: function (item) {
-            const authorInfo = item.author_info || {};
-            const post_type = __postType[item.post_type] ? item.post_type : "community";
-            const link = getLink(post_type, item.post_id || item.id);
-            const time = item.updated_at || item.created_at;
+            const authorInfo = item?.author_info ?? {};
+            const anonymous = isAnonymousPost(item);
+            const displayName = anonymous ? "" : authorInfo?.display_name?.trim?.();
+            const avatarSrc = anonymous ? "" : authorInfo?.avatar;
+            const { link, typeLabel } = resolveFeedTarget(item);
+            const time = item?.updated_at ?? item?.created_at;
             const timestamp = new Date(time).getTime() || 0;
 
             return {
-                key: `feed-${item.id}`,
+                key: `feed-${item?.id}`,
                 kind: "feed",
-                reportCategory: item.post_type,
-                typeLabel: communityTypes[item.post_type] || getTypeLabel(item.post_type),
-                title: item.title || this.$t("index.posts.noTitle"),
-                authorName: authorInfo.display_name || this.$t("index.posts.anonymous"),
-                avatar: showAvatar(authorInfo.avatar, 112),
+                reportCategory: item?.post_type,
+                typeLabel,
+                title: item?.title || this.$t("index.posts.noTitle"),
+                authorName: displayName || this.$t("index.posts.anonymous"),
+                avatar: showAvatar(avatarSrc, 112),
                 time,
                 timestamp,
                 link,
-                banner: item.banner || "",
+                banner: item?.banner ?? "",
                 viewText: "--",
                 replyText: "--",
             };
@@ -251,40 +315,49 @@ export default {
             };
         },
         normalizeCommunityTopic: function (item) {
-            const info = item.ext_user_info || {};
-            const link = getLink("community", item.id);
-            const time = item.latest_reply_at || item.created_at;
+            const info = item?.ext_user_info ?? {};
+            const anonymous = isAnonymousPost(item);
+            const displayName = anonymous ? "" : info?.display_name?.trim?.();
+            const avatarSrc = anonymous ? "" : info?.avatar;
+            const link = getLink("community", item?.id);
+            const time = item?.latest_reply_at ?? item?.created_at;
             return {
-                key: `topic-${item.id}`,
+                key: `topic-${item?.id}`,
                 kind: "community",
                 reportCategory: "community",
-                typeLabel: this.categoryMap[item.category] || this.$t("index.posts.discussion"),
-                title: item.title || this.$t("index.posts.noContent"),
-                authorName: info.display_name || this.$t("index.posts.anonymous"),
-                avatar: showAvatar(info.avatar, 112),
+                typeLabel: this.categoryMap[item?.category] || this.$t("index.posts.discussion"),
+                title: item?.title || this.$t("index.posts.noContent"),
+                authorName: displayName || this.$t("index.posts.anonymous"),
+                avatar: showAvatar(avatarSrc, 112),
                 time,
                 timestamp: new Date(time).getTime() || 0,
                 link,
-                viewText: this.formatCount(item.views || item.view_count),
-                replyText: this.formatCount(item.reply_num || item.reply_count),
+                viewText: this.formatCount(item?.views ?? item?.view_count),
+                replyText: this.formatCount(item?.reply_num ?? item?.reply_count),
             };
         },
         async normalizeCommunityReply(item) {
-            const topic = item.topic || {};
-            const info = item.ext_user_info || {};
-            const text = (item.content || "").replace(/<img[^>]*>/g, this.$t("index.posts.picture"));
+            const topic = item?.topic ?? {};
+            const info = item?.ext_user_info ?? {};
+            const topicUid = Number(topic?.user_id ?? 0);
+            const replyUid = Number(item?.user_id ?? 0);
+            const isAnonymousOpReply = isAnonymousPost(topic) && (replyUid === 0 || (topicUid > 0 && replyUid === topicUid));
+            const anonymous = isAnonymousPost(item) || isAnonymousOpReply;
+            const displayName = anonymous ? "" : info?.display_name?.trim?.();
+            const avatarSrc = anonymous ? "" : info?.avatar;
+            const text = (item?.content ?? "").replace(/<img[^>]*>/g, this.$t("index.posts.picture"));
             const content = await new JX3_EMOTION(text)._renderHTML();
-            const link = getLink("community", topic.id);
-            const time = item.latest_reply_at || item.created_at;
+            const link = getLink("community", topic?.id);
+            const time = item?.latest_reply_at ?? item?.created_at;
 
             return {
-                key: `reply-${item.id || topic.id}-${time}`,
+                key: `reply-${item?.id ?? topic?.id}-${time}`,
                 kind: "community",
                 reportCategory: "community",
-                typeLabel: this.categoryMap[topic.category] || this.$t("index.posts.discussion"),
+                typeLabel: this.categoryMap[topic?.category] || this.$t("index.posts.discussion"),
                 title: this.br2nl(content || this.$t("index.posts.noContent")),
-                authorName: info.display_name || this.$t("index.posts.anonymous"),
-                avatar: showAvatar(info.avatar, 112),
+                authorName: displayName || this.$t("index.posts.anonymous"),
+                avatar: showAvatar(avatarSrc, 112),
                 time,
                 timestamp: new Date(time).getTime() || 0,
                 link,
