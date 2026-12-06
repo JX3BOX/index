@@ -293,25 +293,28 @@ export default {
             };
         },
         normalizeWorkItem: function (item) {
-            const link = getLink(item.post_type, item.ID);
-            const time = item.post_modified;
+            const link = getLink(item?.post_type, item?.ID);
+            const time = item?.post_modified;
             const timestamp = new Date(time).getTime() || 0;
-            const authorName = (item.author_info && item.author_info.display_name) || this.$t("index.posts.anonymous");
-            const avatar = showAvatar(item.author_info && item.author_info.user_avatar, 112);
+            const anonymous = isAnonymousPost(item);
+            const displayName = anonymous ? "" : item?.author_info?.display_name?.trim?.();
+            const avatarSrc = anonymous ? "" : item?.author_info?.user_avatar;
+            const authorName = displayName || this.$t("index.posts.anonymous");
+            const avatar = showAvatar(avatarSrc, 112);
 
             return {
-                key: `work-${item.ID}`,
+                key: `work-${item?.ID}`,
                 kind: "work",
-                reportCategory: item.post_type,
-                typeLabel: communityTypes[item.post_type] || getTypeLabel(item.post_type),
-                title: item.post_title || this.$t("index.posts.noTitle"),
+                reportCategory: item?.post_type,
+                typeLabel: communityTypes[item?.post_type] || getTypeLabel(item?.post_type),
+                title: item?.post_title || this.$t("index.posts.noTitle"),
                 authorName,
                 avatar,
                 time,
                 timestamp,
                 link,
-                viewText: this.formatCount(item.views_count || item.post_views),
-                replyText: this.formatCount(item.comment_count || item.comments),
+                viewText: this.formatCount(item?.views_count ?? item?.post_views),
+                replyText: this.formatCount(item?.comment_count ?? item?.comments),
             };
         },
         normalizeCommunityTopic: function (item) {
