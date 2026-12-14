@@ -116,6 +116,14 @@ function getUserDecoration(params) {
     });
 }
 
+function checkDecoration(params) {
+    return $cms({ mute: true }).get("/api/cms/user/decoration/check", { params });
+}
+
+function receiveDecoration(data) {
+    return $cms({ mute: true }).post("/api/cms/user/decoration/receive", data);
+}
+
 // 获取用户启用皮肤
 function getUserSkin(params) {
     return $cms().get(`/api/cms/user/skin`, {
@@ -193,6 +201,8 @@ export {
     getCalendarCount,
     getRangeCalendar,
     getUserDecoration,
+    checkDecoration,
+    receiveDecoration,
     getUserSkin,
     getPublicDecoration,
     getCelebrities,
