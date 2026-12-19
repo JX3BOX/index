@@ -11,6 +11,20 @@ export default {
             box: "魔盒",
         },
     },
+    vote: {
+        title: "活动投票",
+        deadline: "{time} 截止",
+        empty: "暂无可预览的投票选项",
+        historyError: "投票记录加载失败",
+        resultsError: "已投票，票数更新失败",
+        retry: "重试",
+        voted: "已投票",
+        success: "投票成功",
+        failed: "投票失败，请稍后重试",
+        count: "{count} 票",
+        voteFor: "投给「{title}」",
+        submit: "投票",
+    },
     followus: {
         title: "关注我们",
         bilibili: {

@@ -1,0 +1,166 @@
+<template>
+    <section
+        v-if="!loading && (active || previewEnabled)"
+        class="m-quick-vote rounded-xl bg-white p-5 shadow-xs border border-gray-200 mb-6"
+        :aria-label="program?.title || $t('index.vote.title')"
+    >
+        <div class="m-quick-vote__header">
+            <span class="flex items-center text-xs text-gray-800 tracking-widest font-bold">
+                <Histogram class="w-4 h-4 mr-2 text-indigo-500" aria-hidden="true" />
+                {{ activityName ? activityName + "投票" : $t("index.vote.title") }}
+            </span>
+            <span v-if="program?.end_at" class="u-deadline" :title="program.end_at">
+                {{ $t("index.vote.deadline", { time: deadline }) }}
+            </span>
+        </div>
+        <button v-if="loadError" type="button" class="u-retry" @click="load()">
+            {{ loadError }} · {{ $t("index.vote.retry") }}
+        </button>
+        <VoteOptions
+            v-if="program?.vote_items?.length"
+            :key="program.id"
+            :items="program.vote_items"
+            :voted="state.voted"
+            :results="!canVote || state.used > 0"
+            :can-vote="canVote"
+            :repeat="allowRepeat"
+            :pending="pending"
+            @vote="submit"
+        />
+        <span v-else class="text-slate-500">{{ $t("index.vote.empty") }}</span>
+    </section>
+</template>
+
+<script>
+import { Histogram } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus";
+import User from "@jx3box/jx3box-common/js/user";
+import { getLatestVote, getMyVoteHistory, getVoteProgram, submitVote } from "@/service/vote";
+import { canPreviewVote, getVoteState, isPublicVote, isVoteOpen, nextVoteChange, voteDate } from "@/utils/vote";
+import VoteOptions from "./VoteOptions.vue";
+
+function needsItems(program) {
+    return program?.vote_item_count > 0 && !program.vote_items?.length;
+}
+
+export default {
+    name: "QuickVote",
+    components: { Histogram, VoteOptions },
+    data() {
+        return {
+            program: null,
+            loading: true,
+            loggedIn: false,
+            history: [],
+            loadError: "",
+            pending: null,
+            revision: 0,
+            timer: null,
+        };
+    },
+    computed: {
+        active() {
+            return isVoteOpen(this.program) && !!this.program.vote_items?.length;
+        },
+        previewEnabled() {
+            return canPreviewVote(this.$store.state.config.vote_show, User.isSuperAdmin());
+        },
+        activityName() {
+            const title = this.program?.title || "";
+            const bracketed = title.match(/「([^」]+)」/);
+            return bracketed ? bracketed[1] : title.split(/\s*·\s*/)[0].trim();
+        },
+        deadline() {
+            return this.program.end_at.slice(5, 16).replace("-", "/").replace("T", " ");
+        },
+        state() {
+            return getVoteState(this.program, this.history);
+        },
+        allowRepeat() {
+            return Number(this.program.allow_repeat) === 1;
+        },
+        canVote() {
+            return this.active && this.loggedIn && !this.loadError && this.state.remaining > 0;
+        },
+    },
+    watch: {
+        previewEnabled(enabled) {
+            // 配置晚于公开活动返回时，复用已有数据，仅在缺少选项时补取详情。
+            if (enabled && needsItems(this.program)) this.load(this.program);
+        },
+    },
+    mounted() {
+        this.load();
+    },
+    beforeUnmount() {
+        this.revision++;
+        clearTimeout(this.timer);
+    },
+    methods: {
+        async load(latest) {
+            const revision = ++this.revision;
+            clearTimeout(this.timer);
+            this.program = null;
+            this.loadError = "";
+            this.history = [];
+            this.loggedIn = User.isLogin();
+            this.loading = true;
+            const program = await this.loadProgram(revision, latest);
+            if (revision !== this.revision) return;
+            this.program = program;
+            this.loading = false;
+        },
+        async loadProgram(revision, latest) {
+            let program = latest || (await getLatestVote().catch(() => null));
+            if (revision !== this.revision || !isPublicVote(program)) return null;
+
+            const now = Date.now();
+            const delay = nextVoteChange(program, now) - now;
+            if (delay > 0) this.timer = setTimeout(this.load, Math.min(delay, 2147483647));
+            if (needsItems(program) && (isVoteOpen(program, now) || this.previewEnabled)) {
+                program = await getVoteProgram(program.id).catch(() => null);
+            }
+            if (revision !== this.revision || !isPublicVote(program) || !program.title?.trim()) return null;
+            if (!isVoteOpen(program) || !program.vote_items?.length) return program;
+
+            const history = this.loggedIn ? await getMyVoteHistory(program.id).catch(() => null) : [];
+            if (revision !== this.revision || !isVoteOpen(program)) return null;
+            if (!history) this.loadError = this.$t("index.vote.historyError");
+            this.history = history || [];
+            return program;
+        },
+        async submit(item) {
+            if (!this.program || this.pending !== null || !this.canVote) return;
+            if (!this.allowRepeat && this.state.voted.has(String(item.id))) return;
+            if (!User.isLogin() || !isVoteOpen(this.program)) return this.load();
+            const revision = this.revision;
+            const id = this.program.id;
+            this.pending = item.id;
+            try {
+                await submitVote(id, item.id);
+                if (revision !== this.revision) return;
+                this.history.push({ vote_item_id: item.id, daily_date: voteDate() });
+                ElMessage.success(this.$t("index.vote.success"));
+                // 投票后才公开结果的活动需要重新获取所有选项的票数。
+                const updated = await getVoteProgram(id).catch(() => null);
+                if (revision !== this.revision) return;
+                if (!updated) {
+                    this.loadError = this.$t("index.vote.resultsError");
+                } else {
+                    this.program = isPublicVote(updated) && updated.title?.trim() ? updated : null;
+                }
+            } catch (error) {
+                if (revision !== this.revision) return;
+                const data = error?.response?.data || error?.data;
+                ElMessage.error(data?.msg || data?.message || this.$t("index.vote.failed"));
+            } finally {
+                this.pending = null;
+            }
+        },
+    },
+};
+</script>
+
+<style lang="less">
+@import "@/assets/css/index/vote.less";
+</style>

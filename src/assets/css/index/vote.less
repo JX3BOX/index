@@ -1,0 +1,143 @@
+.m-quick-vote {
+    color: #1e293b;
+    font-size: 12px;
+    line-height: 1.5;
+
+    &__header,
+    &__option {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    &__header {
+        margin-bottom: 14px;
+    }
+
+    .u-deadline,
+    .u-author {
+        color: #64748b;
+    }
+
+    &__options {
+        height: 304px;
+        overflow-y: auto;
+        overflow-anchor: none;
+        scrollbar-width: thin;
+        scrollbar-color: #cbd5e1 transparent;
+    }
+
+    &__list {
+        display: grid;
+        grid-auto-rows: minmax(70px, auto);
+        align-content: start;
+        gap: 8px;
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+
+    &__option {
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #f8fafc;
+    }
+
+    .u-option {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .u-name {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .u-name.u-link {
+        color: inherit;
+    }
+
+    .u-author.u-link {
+        color: #64748b;
+    }
+
+    .u-link {
+        text-decoration: none;
+        cursor: pointer;
+
+        &:hover {
+            color: @v4primary;
+        }
+    }
+
+    .u-amount,
+    .u-check,
+    .u-retry {
+        color: @v4primary;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .u-progress {
+        width: 100%;
+        height: 4px;
+        background: #e2e8f0;
+        border-radius: 2px;
+
+        span {
+            display: block;
+            height: 100%;
+            border-radius: inherit;
+            background: @v4primary;
+        }
+    }
+
+    .u-submit,
+    .u-retry {
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        font-size: inherit;
+
+        &:focus-visible {
+            outline: 2px solid @v4primary;
+            outline-offset: 2px;
+        }
+
+        &:disabled {
+            cursor: wait;
+            opacity: 0.65;
+        }
+    }
+
+    .u-submit {
+        min-width: 52px;
+        min-height: 30px;
+        padding: 0 10px;
+        border-radius: 8px;
+        color: white;
+        font-weight: 600;
+        background: @v4primary;
+
+        &:hover:not(:disabled) {
+            background: @v4font;
+        }
+    }
+
+    .u-retry {
+        margin-bottom: 8px;
+    }
+
+    .u-check,
+    .u-submit svg {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        vertical-align: -2px;
+    }
+}

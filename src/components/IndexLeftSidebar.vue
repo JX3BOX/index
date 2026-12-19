@@ -4,6 +4,7 @@
         <News />
         <Jx3code />
         <IndexBanner />
+        <QuickVote v-if="variant === 'default'" />
         <Followus />
         <Feedback />
     </aside>
@@ -14,6 +15,7 @@ import Welcome from "@/views/index/components/welcome.vue";
 import News from "@/views/index/components/news.vue";
 import Jx3code from "@/views/index/components/jx3code.vue";
 import IndexBanner from "@/views/index/components/index_banner.vue";
+import QuickVote from "@/views/index/components/vote/QuickVote.vue";
 import Followus from "@/views/index/components/followus.vue";
 import Feedback from "@/views/index/components/feedback.vue";
 
@@ -30,6 +32,7 @@ export default {
         News,
         Jx3code,
         IndexBanner,
+        QuickVote,
         Followus,
         Feedback,
     },
