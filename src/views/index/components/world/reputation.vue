@@ -9,7 +9,7 @@
                 :href="getItemLink(item.id)"
                 target="_blank"
             >
-                <el-tooltip class="box-item" effect="dark" :content="item.Desc" placement="top">
+                <el-tooltip class="box-item" effect="dark" :content="item.Desc" :disabled="!item.Desc" placement="top">
                     <div class="u-pet">
                         <div class="u-pet-icon" :class="`u-quality-${item.Quality}`">
                             <img :src="iconLink(item.IconID)" :alt="item.Name" />
@@ -91,12 +91,13 @@ export default {
                 let newData = {
                     date: this.date,
                     list: list.map((item) => {
+                        const desc = typeof item.Desc === "string" ? item.Desc : "";
                         return {
                             id: item.id,
                             Name: item.Name.replace("声望·", ""),
                             IconID: item.IconID,
                             Quality: item.Quality,
-                            Desc: /中(.*)\\\\\\/.exec(item.Desc)[1].trim(),
+                            Desc: (/中(.*)\\\\\\/.exec(desc)?.[1] ?? desc).trim(),
                         };
                     }),
                 };
