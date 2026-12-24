@@ -1,7 +1,7 @@
 <template>
-    <div ref="viewport" class="m-quick-vote__options" tabindex="0" role="region" :aria-label="$t('index.vote.title')">
-        <ul ref="list" class="m-quick-vote__list">
-            <li v-for="item in rows" :key="item.id" class="m-quick-vote__option">
+    <div class="m-quick-vote__options" tabindex="0" role="region" :aria-label="$t('index.vote.title')">
+        <ul class="m-quick-vote__list">
+            <li v-for="item in items" :key="item.id" class="m-quick-vote__option">
                 <span class="u-option">
                     <a
                         v-if="postLink(item)"
@@ -10,22 +10,22 @@
                         target="_blank"
                         rel="noopener noreferrer"
                     >
+                        {{ item.title }}
                         <CircleCheckFilled
                             v-if="voted.has(String(item.id))"
                             class="u-check"
                             role="img"
                             :aria-label="$t('index.vote.voted')"
                         />
-                        {{ item.title }}
                     </a>
                     <span v-else class="u-name">
+                        {{ item.title }}
                         <CircleCheckFilled
                             v-if="voted.has(String(item.id))"
                             class="u-check"
                             role="img"
                             :aria-label="$t('index.vote.voted')"
                         />
-                        {{ item.title }}
                     </span>
                     <a
                         v-if="item.user_info?.display_name && authorLink(item)"
@@ -78,51 +78,12 @@ export default {
         pending: [Number, String],
     },
     emits: ["vote"],
-    data() {
-        return {
-            rows: this.items.slice(),
-            timer: null,
-            animation: null,
-        };
-    },
     computed: {
         total() {
             return this.items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
         },
     },
-    watch: {
-        items(items) {
-            this.animation?.cancel();
-            this.animation = null;
-            this.rows = items.slice();
-        },
-    },
-    mounted() {
-        this.timer = setInterval(this.rotate, 1000);
-    },
-    beforeUnmount() {
-        clearInterval(this.timer);
-        this.animation?.cancel();
-    },
     methods: {
-        rotate() {
-            if (this.rows.length < 2 || this.animation || this.pending != null || document.hidden) return;
-            const { viewport, list } = this.$refs;
-            if (viewport.scrollTop || viewport.matches(":hover, :focus-within")) return;
-            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-            // 用相邻两项的间距兼容标题换行，动画结束后再把首项移到队尾。
-            const [first, second] = list.children;
-            const distance = second.getBoundingClientRect().top - first.getBoundingClientRect().top;
-            this.animation = list.animate(
-                [{ transform: "translateY(0)" }, { transform: `translateY(-${distance}px)` }],
-                { duration: 350, easing: "ease-in-out" }
-            );
-            this.animation.onfinish = () => {
-                this.rows.push(this.rows.shift());
-                this.animation = null;
-            };
-        },
         postLink(item) {
             return item.content ? `${JX3BOX.__Root}community/${item.content}` : "";
         },

@@ -74,12 +74,19 @@
         }
     }
 
-    .u-amount,
-    .u-check,
+    .u-amount {
+        color: #334155;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .u-check {
+        color: @v4yellow;
+    }
+
     .u-retry {
         color: @v4primary;
         font-weight: 600;
-        font-variant-numeric: tabular-nums;
     }
 
     .u-progress {
@@ -92,7 +99,7 @@
             display: block;
             height: 100%;
             border-radius: inherit;
-            background: @v4primary;
+            background: tint(@v4primary, 32%);
         }
     }
 

@@ -43,6 +43,31 @@ function needsItems(program) {
     return program?.vote_item_count > 0 && !program.vote_items?.length;
 }
 
+function createMockVote() {
+    const works = [
+        ["长安城里最后一盏灯", "折柳", 528],
+        ["稻香村的旧日来信", "南风知意", 361],
+        ["江湖夜雨十年灯", "小楼听雨", 248],
+        ["一碗茶汤，半生江湖", "青衫客", 123],
+        ["雪落纯阳宫", "云中鹤", 60],
+    ];
+    return {
+        id: "dev-mock",
+        title: "茶馆风月录（模拟）",
+        is_public: 1,
+        start_at: "2020-01-01 00:00:00",
+        end_at: "2099-12-30 00:00:00",
+        default_votes_count: 3,
+        allow_repeat: 0,
+        vote_items: works.map(([title, display_name, amount], index) => ({
+            id: index + 1,
+            title,
+            user_info: { display_name },
+            amount,
+        })),
+    };
+}
+
 export default {
     name: "QuickVote",
     components: { Histogram, VoteOptions },
@@ -107,7 +132,13 @@ export default {
             this.loading = true;
             const program = await this.loadProgram(revision, latest);
             if (revision !== this.revision) return;
-            this.program = program;
+            const visible = program?.vote_items?.length && (isVoteOpen(program) || this.previewEnabled);
+            if (process.env.NODE_ENV === "development" && !visible) {
+                this.program = createMockVote();
+                this.loggedIn = true;
+            } else {
+                this.program = program;
+            }
             this.loading = false;
         },
         async loadProgram(revision, latest) {
@@ -132,6 +163,12 @@ export default {
         async submit(item) {
             if (!this.program || this.pending !== null || !this.canVote) return;
             if (!this.allowRepeat && this.state.voted.has(String(item.id))) return;
+            if (process.env.NODE_ENV === "development" && this.program.id === "dev-mock") {
+                item.amount++;
+                this.history.push({ vote_item_id: item.id, daily_date: voteDate() });
+                ElMessage.success(this.$t("index.vote.success"));
+                return;
+            }
             if (!User.isLogin() || !isVoteOpen(this.program)) return this.load();
             const revision = this.revision;
             const id = this.program.id;
