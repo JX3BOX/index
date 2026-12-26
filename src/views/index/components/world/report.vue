@@ -58,12 +58,12 @@
             <lucky-pet :date="date" :client="client"></lucky-pet>
         </div>
 
-        <div v-if="isCurrentWeek" class="m-world-v5-report__card m-world-v5-report__card--reputation">
+        <!-- <div v-if="isCurrentWeek" class="m-world-v5-report__card m-world-v5-report__card--reputation">
             <div class="m-world-v5-report__header">
                 <h3 class="m-world-v5-report__title">{{ $t("index.world.report.reputation") }}</h3>
             </div>
             <reputation :date="date" :client="client"></reputation>
-        </div>
+        </div> -->
 
         <!-- <div class="m-world-v5-report__card m-world-v5-report__card--mrt">
             <div class="m-world-v5-report__header">
@@ -79,7 +79,7 @@
 <script>
 import celebrity from "./celebrity.vue";
 import luckyPet from "./lucky_pet.vue";
-import reputation from "./reputation.vue";
+// import reputation from "./reputation.vue";
 import baizhan from "./baizhan_mini.vue";
 // import mrt from "./meirentu.vue";
 import horseNotice from "./horse_notice.vue";
@@ -90,7 +90,7 @@ export default {
         celebrity,
         horseNotice,
         luckyPet,
-        reputation,
+        // reputation,
         baizhan,
         // mrt,
     },

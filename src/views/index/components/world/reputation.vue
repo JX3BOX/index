@@ -9,7 +9,16 @@
                 :href="getItemLink(item.id)"
                 target="_blank"
             >
-                <el-tooltip class="box-item" effect="dark" :content="item.Desc" :disabled="!item.Desc" placement="top">
+                <el-tooltip
+                    class="box-item"
+                    effect="dark"
+                    :disabled="!item.descLines.length"
+                    placement="top"
+                    popper-class="m-world-reputation-tooltip"
+                >
+                    <template #content>
+                        <div v-for="(line, index) in item.descLines" :key="index">{{ line }}</div>
+                    </template>
                     <div class="u-pet">
                         <div class="u-pet-icon" :class="`u-quality-${item.Quality}`">
                             <img :src="iconLink(item.IconID)" :alt="item.Name" />
@@ -25,7 +34,7 @@
 <script>
 import dayjs from "@/utils/day";
 import { getHomeReputation, getItems } from "@/service/spider";
-import { iconLink } from "@jx3box/jx3box-common/js/utils";
+import { extractTextContent, iconLink } from "@jx3box/jx3box-common/js/utils";
 export default {
     name: "Reputation",
     props: {
@@ -45,7 +54,15 @@ export default {
     },
     computed: {
         reputationList() {
-            return this.reputation?.list || [];
+            const list = this.reputation?.list ?? [];
+            return list.map((item) => {
+                const desc = this.formatDesc(item?.Desc);
+                return {
+                    ...item,
+                    Desc: desc,
+                    descLines: this.formatDescLines(desc),
+                };
+            });
         },
     },
     watch: {
@@ -63,18 +80,37 @@ export default {
         getItemLink(id) {
             return `/item/view/${id}`;
         },
+        formatDesc(desc) {
+            if (!desc || typeof desc !== "string") return "";
+            const segments = extractTextContent(desc);
+            const raw = segments?.length ? segments.map((seg) => seg?.text ?? "").join("") : desc;
+            return raw.replace(/\\r\\n|\\n|\r\n/g, "\n").replace(/\\/g, "").trim();
+        },
+        formatDescLines(desc) {
+            const text = this.formatDesc(desc);
+            if (!text) return [];
+            return text
+                .split("\n")
+                .map((line) => line.trim())
+                .filter(Boolean);
+        },
         // 家园声望
         loadReputation() {
             const cache = sessionStorage.getItem(`index_reputation_items`);
             if (cache) {
-                const obj = JSON.parse(cache);
-                if (obj.date === this.date) {
-                    this.reputation = obj;
-                    return;
+                try {
+                    const obj = JSON.parse(cache);
+                    if (obj?.date === this.date) {
+                        this.reputation = obj;
+                        return;
+                    }
+                } catch (err) {
+                    console.warn("[reputation] failed to parse cache", err);
+                    sessionStorage.removeItem(`index_reputation_items`);
                 }
             }
             getHomeReputation(this.date, this.$store.state.server).then((res) => {
-                const list = res.data?.data?.list || [];
+                const list = res?.data?.data?.list ?? [];
                 if (list.length) {
                     const ids = list.map((item) => {
                         return item.item_type_id + "_" + item.item_id;
@@ -87,17 +123,16 @@ export default {
             // 读取本地数据
             if (!ids.length) return;
             getItems(ids).then((res) => {
-                const list = res.data?.list || [];
+                const list = res?.data?.list ?? [];
                 let newData = {
                     date: this.date,
                     list: list.map((item) => {
-                        const desc = typeof item.Desc === "string" ? item.Desc : "";
                         return {
-                            id: item.id,
-                            Name: item.Name.replace("声望·", ""),
-                            IconID: item.IconID,
-                            Quality: item.Quality,
-                            Desc: (/中(.*)\\\\\\/.exec(desc)?.[1] ?? desc).trim(),
+                            id: item?.id,
+                            Name: item?.Name?.replace("声望·", "") ?? "",
+                            IconID: item?.IconID,
+                            Quality: item?.Quality,
+                            Desc: this.formatDesc(item?.Desc),
                         };
                     }),
                 };
@@ -117,5 +152,10 @@ export default {
         width: 100%;
         padding: 0;
     }
+}
+
+.m-world-reputation-tooltip {
+    max-width: 320px;
+    line-height: 1.5;
 }
 </style>
