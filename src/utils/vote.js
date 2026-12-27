@@ -46,7 +46,8 @@ export function getVoteState(program, history, now = Date.now()) {
     const latest = program.latest_vote_history_record;
     const lastIds = latest && inPeriod(latest) ? latest.vote_item_id_list || [] : [];
     const voted = new Set([...ids, ...lastIds.map(String)]);
-    const used = Math.max(ids.length, voted.size, daily ? 0 : Number(program.user_votes?.vote_amount || 0));
-    const remaining = Math.max(0, Number(program.default_votes_count || 0) - used);
+    const used = Math.max(ids.length, voted.size);
+    // 后端每次投票后扣减 vote_amount，每日活动也由后端重置余票。
+    const remaining = Math.max(0, Number(program.user_votes?.vote_amount ?? (program.default_votes_count || 0) - used));
     return { voted, used, remaining };
 }

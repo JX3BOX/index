@@ -22,7 +22,7 @@
             :items="program.vote_items"
             :voted="state.voted"
             :results="!canVote || state.used > 0"
-            :can-vote="canVote"
+            :can-vote="!loggedIn || canVote"
             :repeat="allowRepeat"
             :pending="pending"
             @vote="submit"
@@ -126,7 +126,6 @@ export default {
             const visible = program?.vote_items?.length && isVoteOpen(program);
             if (process.env.NODE_ENV === "development" && !visible) {
                 this.program = createMockVote();
-                this.loggedIn = true;
             } else {
                 this.program = program;
             }
@@ -161,7 +160,11 @@ export default {
             return program;
         },
         async submit(item) {
-            if (!this.program || this.pending !== null || !this.canVote) return;
+            if (!this.program || this.pending !== null) return;
+            if (!isVoteOpen(this.program)) return this.load();
+            if (!User.isLogin()) return User.toLogin();
+            if (!this.loggedIn) return this.load();
+            if (!this.canVote) return;
             if (!this.allowRepeat && this.state.voted.has(String(item.id))) return;
             if (process.env.NODE_ENV === "development" && this.program.id === "dev-mock") {
                 item.amount++;
@@ -169,7 +172,6 @@ export default {
                 ElMessage.success(this.$t("index.vote.success"));
                 return;
             }
-            if (!User.isLogin() || !isVoteOpen(this.program)) return this.load();
             const revision = this.revision;
             const id = this.program.id;
             this.pending = item.id;

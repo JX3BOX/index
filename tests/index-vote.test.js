@@ -43,11 +43,16 @@ test("大事件开票前补查茶馆风月录，开票后恢复最新活动", ()
     assert.equal(isVoteOpen(program, Date.parse("2026-12-30T00:00:00Z")), false);
 });
 
+test("首次登录时服务端返回的 3 票都是余票，历史为空时仍可投票", () => {
+    const detail = { ...program, user_votes: { vote_amount: 3 } };
+    assert.deepEqual(getVoteState(detail, []), { voted: new Set(), used: 0, remaining: 3 });
+});
+
 test("合并投票历史和活动详情时统一选项 ID，避免重复扣减余票", () => {
     const detail = {
         ...program,
         latest_vote_history_record: { vote_item_id_list: [21, 22] },
-        user_votes: { vote_amount: 2 },
+        user_votes: { vote_amount: 1 },
     };
     const state = getVoteState(detail, [{ vote_item_id: "21" }, { vote_item_id: 22 }]);
     assert.deepEqual([...state.voted], ["21", "22"]);
@@ -60,7 +65,7 @@ test("重复投给同一选项按实际次数扣票，历史不全时尊重服�
     const history = [{ vote_item_id: 21 }, { vote_item_id: 21 }];
     assert.equal(getVoteState(program, []).remaining, 3);
     assert.equal(getVoteState(program, history).remaining, 1);
-    const exhausted = { ...program, user_votes: { vote_amount: 3 } };
+    const exhausted = { ...program, user_votes: { vote_amount: 0 } };
     assert.equal(getVoteState(exhausted, history).remaining, 0);
 });
 
@@ -68,14 +73,17 @@ test("每日投票在北京零点重置，不沿用昨日记录或累计票数",
     const daily = {
         ...program,
         is_daily: 1,
-        user_votes: { vote_amount: 3 },
+        user_votes: { vote_amount: 2 },
         latest_vote_history_record: { vote_item_id_list: [21], daily_date: "2026-12-28" },
     };
     const midnight = Date.parse("2026-12-28T16:00:00Z");
     const history = [{ vote_item_id: 21, created_at: "2026-12-28 23:59:59" }];
     assert.equal(nextVoteChange(daily, midnight - 1), midnight);
     assert.equal(getVoteState(daily, history, midnight - 1).remaining, 2);
+    daily.user_votes.vote_amount = 3;
     assert.equal(getVoteState(daily, history, midnight).remaining, 3);
     history.push({ vote_item_id: 22, daily_date: "2026-12-29" });
+    daily.user_votes.vote_amount = 2;
+    assert.equal(getVoteState(daily, history, midnight).remaining, 2);
     assert.deepEqual([...getVoteState(daily, history, midnight).voted], ["22"]);
 });
