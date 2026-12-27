@@ -20,9 +20,13 @@ export function isVoteOpen(program, now = Date.now()) {
     return isPublicVote(program) && voteTime(program.start_at) <= now && now <= voteTime(program.end_at);
 }
 
-// OS 的开关值是字符串。预览仅放宽展示时间，不授予投票资格。
-export function canPreviewVote(voteShow, isSuperAdmin) {
-    return Number(voteShow) === 1 && isSuperAdmin;
+export function isVoteEnabled(value) {
+    return value === "1" || value === 1;
+}
+
+// 最新公开接口会提前返回大事件，开票前优先展示同期已开放的茶馆风月录。
+export function needsTeahouseVote(latest, now = Date.now()) {
+    return Number(latest?.id) === 34 && now < voteTime(latest.start_at);
 }
 
 export function nextVoteChange(program, now = Date.now()) {

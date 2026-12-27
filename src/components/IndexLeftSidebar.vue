@@ -4,13 +4,14 @@
         <News />
         <Jx3code />
         <IndexBanner />
-        <QuickVote v-if="variant === 'default'" />
+        <QuickVote v-if="showVote" />
         <Followus />
         <Feedback />
     </aside>
 </template>
 
 <script>
+import { isVoteEnabled } from "@/utils/vote";
 import Welcome from "@/views/index/components/welcome.vue";
 import News from "@/views/index/components/news.vue";
 import Jx3code from "@/views/index/components/jx3code.vue";
@@ -25,6 +26,11 @@ export default {
         variant: {
             type: String,
             default: "default",
+        },
+    },
+    computed: {
+        showVote() {
+            return this.variant === "default" && isVoteEnabled(this.$store.state.config?.vote_show);
         },
     },
     components: {

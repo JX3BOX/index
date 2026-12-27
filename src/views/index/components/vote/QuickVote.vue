@@ -1,6 +1,6 @@
 <template>
     <section
-        v-if="!loading && (active || previewEnabled)"
+        v-if="!loading && active"
         class="m-quick-vote rounded-xl bg-white p-5 shadow-xs border border-gray-200 mb-6"
         :aria-label="program?.title || $t('index.vote.title')"
     >
@@ -36,7 +36,7 @@ import { Histogram } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import User from "@jx3box/jx3box-common/js/user";
 import { getLatestVote, getMyVoteHistory, getVoteProgram, submitVote } from "@/service/vote";
-import { canPreviewVote, getVoteState, isPublicVote, isVoteOpen, nextVoteChange, voteDate } from "@/utils/vote";
+import { needsTeahouseVote, getVoteState, isPublicVote, isVoteOpen, nextVoteChange, voteDate } from "@/utils/vote";
 import VoteOptions from "./VoteOptions.vue";
 
 function needsItems(program) {
@@ -87,9 +87,6 @@ export default {
         active() {
             return isVoteOpen(this.program) && !!this.program.vote_items?.length;
         },
-        previewEnabled() {
-            return canPreviewVote(this.$store.state.config.vote_show, User.isSuperAdmin());
-        },
         activityName() {
             const title = this.program?.title || "";
             const bracketed = title.match(/「([^」]+)」/);
@@ -108,12 +105,6 @@ export default {
             return this.active && this.loggedIn && !this.loadError && this.state.remaining > 0;
         },
     },
-    watch: {
-        previewEnabled(enabled) {
-            // 配置晚于公开活动返回时，复用已有数据，仅在缺少选项时补取详情。
-            if (enabled && needsItems(this.program)) this.load(this.program);
-        },
-    },
     mounted() {
         this.load();
     },
@@ -122,7 +113,7 @@ export default {
         clearTimeout(this.timer);
     },
     methods: {
-        async load(latest) {
+        async load() {
             const revision = ++this.revision;
             clearTimeout(this.timer);
             this.program = null;
@@ -130,9 +121,9 @@ export default {
             this.history = [];
             this.loggedIn = User.isLogin();
             this.loading = true;
-            const program = await this.loadProgram(revision, latest);
+            const program = await this.loadProgram(revision);
             if (revision !== this.revision) return;
-            const visible = program?.vote_items?.length && (isVoteOpen(program) || this.previewEnabled);
+            const visible = program?.vote_items?.length && isVoteOpen(program);
             if (process.env.NODE_ENV === "development" && !visible) {
                 this.program = createMockVote();
                 this.loggedIn = true;
@@ -141,14 +132,23 @@ export default {
             }
             this.loading = false;
         },
-        async loadProgram(revision, latest) {
-            let program = latest || (await getLatestVote().catch(() => null));
+        async loadProgram(revision) {
+            let program = await getLatestVote().catch(() => null);
             if (revision !== this.revision || !isPublicVote(program)) return null;
 
             const now = Date.now();
-            const delay = nextVoteChange(program, now) - now;
+            let changeAt = nextVoteChange(program, now);
+            if (needsTeahouseVote(program, now)) {
+                const teahouse = await getVoteProgram(33).catch(() => null);
+                if (revision !== this.revision) return null;
+                if (isPublicVote(teahouse) && nextVoteChange(teahouse, now) > now) {
+                    program = teahouse;
+                    changeAt = Math.min(changeAt, nextVoteChange(program, now));
+                }
+            }
+            const delay = changeAt - Date.now();
             if (delay > 0) this.timer = setTimeout(this.load, Math.min(delay, 2147483647));
-            if (needsItems(program) && (isVoteOpen(program, now) || this.previewEnabled)) {
+            if (needsItems(program) && isVoteOpen(program, now)) {
                 program = await getVoteProgram(program.id).catch(() => null);
             }
             if (revision !== this.revision || !isPublicVote(program) || !program.title?.trim()) return null;

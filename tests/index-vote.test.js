@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { canPreviewVote, getVoteState, isVoteOpen, nextVoteChange } = require("../src/utils/vote.js");
+const { isVoteEnabled, needsTeahouseVote, getVoteState, isVoteOpen, nextVoteChange } = require("../src/utils/vote.js");
 
 const program = {
     id: 33,
@@ -24,12 +24,20 @@ test("按北京时间判断公开投票的起止边界，私密或缺失时间�
     assert.equal(isVoteOpen(null, start), false);
 });
 
-test("只有开启 vote_show 且为超级管理员时可预览，预览不改变真实投票时间", () => {
-    assert.equal(canPreviewVote("1", true), true);
-    assert.equal(canPreviewVote(1, true), true);
-    assert.equal(canPreviewVote("1", false), false);
-    assert.equal(canPreviewVote("0", true), false);
-    assert.equal(canPreviewVote(undefined, true), false);
+test("vote_show 统一控制首页投票模块，配置未加载或关闭时隐藏", () => {
+    assert.equal(isVoteEnabled("1"), true);
+    assert.equal(isVoteEnabled(1), true);
+    assert.equal(isVoteEnabled("0"), false);
+    assert.equal(isVoteEnabled(0), false);
+    assert.equal(isVoteEnabled(undefined), false);
+});
+
+test("大事件开票前补查茶馆风月录，开票后恢复最新活动", () => {
+    const latest = { id: 34, start_at: "2027-01-01 00:00:00" };
+    const start = Date.parse("2026-12-31T16:00:00Z");
+    assert.equal(needsTeahouseVote(latest, start - 1), true);
+    assert.equal(needsTeahouseVote(latest, start), false);
+    assert.equal(needsTeahouseVote({ ...latest, id: 35 }, start - 1), false);
     assert.equal(isVoteOpen(program, Date.parse("2026-12-27T15:59:59Z")), false);
     assert.equal(isVoteOpen(program, Date.parse("2026-12-28T00:00:00Z")), true);
     assert.equal(isVoteOpen(program, Date.parse("2026-12-30T00:00:00Z")), false);
