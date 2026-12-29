@@ -12,6 +12,8 @@ export default {
         },
     },
     vote: {
+        remaining: "{count} vote left | {count} votes left",
+        live: "Live",
         title: "Event poll",
         deadline: "Ends {time}",
         empty: "No poll options to preview yet.",

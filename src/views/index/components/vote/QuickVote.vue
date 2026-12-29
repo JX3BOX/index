@@ -9,9 +9,7 @@
                 <Histogram class="w-4 h-4 mr-2 text-indigo-500" aria-hidden="true" />
                 {{ activityName ? activityName + "投票" : $t("index.vote.title") }}
             </span>
-            <span v-if="program?.end_at" class="u-deadline" :title="program.end_at">
-                {{ $t("index.vote.deadline", { time: deadline }) }}
-            </span>
+            <span class="u-live">{{ $t("index.vote.live") }}</span>
         </div>
         <button v-if="loadError" type="button" class="u-retry" @click="load()">
             {{ loadError }} · {{ $t("index.vote.retry") }}
@@ -20,10 +18,15 @@
             v-if="program?.vote_items?.length"
             :key="program.id"
             :items="program.vote_items"
+            :deadline="deadline"
+            :end-at="program.end_at"
             :voted="state.voted"
-            :results="!canVote || state.used > 0"
-            :can-vote="!loggedIn || canVote"
-            :repeat="allowRepeat"
+            :remaining="loggedIn && !loadError ? state.remaining : null"
+            :show-sparkles="canVote"
+            :preview-sparkles="mockVoting"
+            :results="mockVoting || !canVote || state.used > 0"
+            :can-vote="mockVoting || !loggedIn || canVote"
+            :repeat="mockVoting || allowRepeat"
             :pending="pending"
             @vote="submit"
         />
@@ -73,6 +76,7 @@ export default {
     components: { Histogram, VoteOptions },
     data() {
         return {
+            mockVoting: process.env.NODE_ENV === "development",
             program: null,
             loading: true,
             loggedIn: false,
@@ -93,7 +97,7 @@ export default {
             return bracketed ? bracketed[1] : title.split(/\s*·\s*/)[0].trim();
         },
         deadline() {
-            return this.program.end_at.slice(5, 16).replace("-", "/").replace("T", " ");
+            return this.program.end_at?.slice(5, 16).replace("-", "/").replace("T", " ");
         },
         state() {
             return getVoteState(this.program, this.history);
@@ -124,7 +128,7 @@ export default {
             const program = await this.loadProgram(revision);
             if (revision !== this.revision) return;
             const visible = program?.vote_items?.length && isVoteOpen(program);
-            if (process.env.NODE_ENV === "development" && !visible) {
+            if (this.mockVoting && !visible) {
                 this.program = createMockVote();
             } else {
                 this.program = program;
@@ -161,17 +165,26 @@ export default {
         },
         async submit(item) {
             if (!this.program || this.pending !== null) return;
+            // 开发环境只在本地模拟提交，保留加载态以便重复预览星星动画。
+            if (this.mockVoting) {
+                const revision = this.revision;
+                this.pending = item.id;
+                await new Promise((resolve) => setTimeout(resolve, 200));
+                this.pending = null;
+                if (revision !== this.revision) return;
+                item.amount = Number(item.amount || 0) + 1;
+                if (this.program.user_votes?.vote_amount != null) {
+                    this.program.user_votes.vote_amount = Math.max(0, this.state.remaining - 1);
+                }
+                this.history.push({ vote_item_id: item.id, daily_date: voteDate() });
+                ElMessage.success(this.$t("index.vote.success"));
+                return;
+            }
             if (!isVoteOpen(this.program)) return this.load();
             if (!User.isLogin()) return User.toLogin();
             if (!this.loggedIn) return this.load();
             if (!this.canVote) return;
             if (!this.allowRepeat && this.state.voted.has(String(item.id))) return;
-            if (process.env.NODE_ENV === "development" && this.program.id === "dev-mock") {
-                item.amount++;
-                this.history.push({ vote_item_id: item.id, daily_date: voteDate() });
-                ElMessage.success(this.$t("index.vote.success"));
-                return;
-            }
             const revision = this.revision;
             const id = this.program.id;
             this.pending = item.id;

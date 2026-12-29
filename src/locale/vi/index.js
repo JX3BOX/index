@@ -12,6 +12,8 @@ export default {
         },
     },
     vote: {
+        remaining: "Còn {count} phiếu",
+        live: "Đang diễn ra",
         title: "Bình chọn",
         deadline: "Hết hạn {time}",
         empty: "Chưa có lựa chọn bình chọn để xem trước.",
