@@ -4,6 +4,19 @@ export default {
         keywords: "tải JX3BOX,JX3BOX App,iOS,HarmonyOS,Android",
         description: "Tải ứng dụng JX3BOX chính thức cho iOS và HarmonyOS NEXT. Phiên bản Android sắp ra mắt.",
     },
+    products: {
+        app: "JX3BOX App",
+        desktop: "Trợ lý JX3BOX",
+        description: "Sắp ra mắt, hãy đón chờ nhé!",
+    },
+    home: {
+        title: "Dùng JX3BOX không cần tải",
+        description: "Mở JX3BOX trong trình duyệt điện thoại và thêm vào màn hình chính để mở bản web chỉ với một lần chạm.",
+        open: "Mở trang chủ JX3BOX",
+        apple: "Trong Safari, chạm Chia sẻ, chọn Thêm vào Màn hình chính rồi chạm Thêm.",
+        android: "Mở menu trình duyệt, chọn Thêm vào màn hình chính hoặc Thêm vào màn hình nền rồi xác nhận.",
+        scan: "Quét mã để mở JX3BOX",
+    },
     hero: {
         eyebrow: "JX3BOX DOWNLOAD",
         title: "Mang JX3BOX theo bạn",

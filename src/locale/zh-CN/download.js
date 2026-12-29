@@ -4,6 +4,19 @@ export default {
         keywords: "剑网3魔盒下载,剑网3魔盒App,魔盒鸿蒙版,魔盒苹果版",
         description: "下载剑网3魔盒 App，获取 iOS、HarmonyOS NEXT 及即将上线的 Android 商店版本。",
     },
+    products: {
+        app: "魔盒 App",
+        desktop: "魔盒助手",
+        description: "即将开放，敬请期待",
+    },
+    home: {
+        title: "免下载使用魔盒 App",
+        description: "用手机浏览器打开魔盒首页，添加到主屏幕后，轻点图标就能打开网页版。",
+        open: "打开魔盒首页",
+        apple: "在 Safari 中轻点「分享」，选择「添加到主屏幕」，再点「添加」。",
+        android: "打开浏览器菜单，选择「添加到主屏幕」或「添加至桌面」，按提示确认。",
+        scan: "手机扫码打开首页",
+    },
     hero: {
         eyebrow: "JX3BOX DOWNLOAD",
         title: "把魔盒，装进口袋",

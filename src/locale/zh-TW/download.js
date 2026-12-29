@@ -4,6 +4,19 @@ export default {
         keywords: "劍網3魔盒下載,劍網3魔盒App,魔盒鴻蒙版,魔盒蘋果版",
         description: "下載劍網3魔盒 App，取得 iOS、HarmonyOS NEXT 及即將推出的 Android 商店版本。",
     },
+    products: {
+        app: "魔盒 App",
+        desktop: "魔盒助手",
+        description: "即將開放，敬請期待",
+    },
+    home: {
+        title: "免下載使用魔盒 App",
+        description: "用手機瀏覽器開啟魔盒首頁，加入主畫面後，輕點圖示就能開啟網頁版。",
+        open: "開啟魔盒首頁",
+        apple: "在 Safari 中點選「分享」，選擇「加入主畫面」，再點「新增」。",
+        android: "開啟瀏覽器選單，選擇「加入主畫面」或「新增至桌面」，依提示確認。",
+        scan: "手機掃碼開啟首頁",
+    },
     hero: {
         eyebrow: "JX3BOX DOWNLOAD",
         title: "把魔盒，裝進口袋",
