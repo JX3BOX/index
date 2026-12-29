@@ -1,63 +1,161 @@
 <template>
-    <div class="m-bmap-simple">
-        <div class="u-list" :class="list.length % 2 ? 'is-odd' : 'is-even'" v-if="maps.length">
-            <div class="u-row" v-for="(row, index) in list" :key="index">
-                <el-tooltip v-for="(floor, cIndex) in row" :key="cIndex" placement="top" popper-class="u-bmap-tooltip">
-                    <template #content>
-                        <div class="u-tip">
-                            <div class="u-top">
-                                <div class="u-avatar">
-                                    <img :src="floor.bossAvatar" :alt="floor.bossName" />
-                                </div>
-                                <div class="u-right">
-                                    <div class="u-name">{{ floor.bossName }}</div>
-                                    <div class="u-desc">
-                                        <div
-                                            v-if="floor.effect && floor.effect.tags && floor.effect.tags.length"
-                                            class="u-tag"
-                                        >
-                                            {{ floor.effect.tags.join("/") }}
-                                            + {{ floor.effect.reward }}
+    <div class="m-bmap-simple" v-if="challengeSection">
+        <div class="m-bmap-zone">
+            <div class="m-bmap-zone-header" v-if="practiceSection">
+                <strong>百战挑战 · {{ challengeSection.start }}-{{ challengeSection.end }}层</strong>
+                <span>共 {{ challengeSection.count }} 层</span>
+            </div>
+            <div class="u-list" :class="challengeSection.rows.length % 2 ? 'is-odd' : 'is-even'">
+                <div class="u-row" v-for="(row, index) in challengeSection.rows" :key="`challenge-${index}`">
+                    <el-tooltip
+                        v-for="floor in row"
+                        :key="floor.floor"
+                        placement="top"
+                        popper-class="u-bmap-tooltip"
+                    >
+                        <template #content>
+                            <div class="u-tip">
+                                <div class="u-top">
+                                    <div class="u-avatar">
+                                        <img :src="floor.bossAvatar" :alt="floor.bossName" />
+                                    </div>
+                                    <div class="u-right">
+                                        <div class="u-name">{{ floor.bossName }}</div>
+                                        <div class="u-desc">
+                                            <div
+                                                v-if="floor.effect && floor.effect.tags && floor.effect.tags.length"
+                                                class="u-tag"
+                                            >
+                                                {{ floor.effect.tags.join("/") }}
+                                                + {{ floor.effect.reward }}
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
+                                <div v-if="floor.nEffectID && floor.effect" class="u-bottom">
+                                    <div class="u-name">{{ floor.effect.szName }}</div>
+                                    <div class="u-desc">{{ floor.effect.szDescription }}</div>
+                                </div>
                             </div>
-                            <div v-if="floor.nEffectID && floor.effect" class="u-bottom">
-                                <div class="u-name">{{ floor.effect.szName }}</div>
-                                <div class="u-desc">{{ floor.effect.szDescription }}</div>
+                        </template>
+                        <div
+                            class="u-column"
+                            :class="{
+                                'is-effect': floor.nEffectID,
+                                'is-elite': floor.floor > 0 && floor.floor % 10 === 0,
+                            }"
+                        >
+                            <div class="u-img-index" @click="toMap(floor.floor)">
+                                <div class="u-img">
+                                    <img
+                                        class="u-effect"
+                                        :src="floor.effect ? iconLink(floor.effect.dwIconID) : iconLink(18505)"
+                                    />
+                                </div>
+                                <span v-if="floor.bVariant" class="u-variant">异变</span>
+                                <div class="u-index">
+                                    <span class="u-index-number">{{ floor.floor }}</span>
+                                </div>
                             </div>
+                            <div class="u-name">{{ floor.bossName }}</div>
+                            <div class="u-gift">
+                                <span class="u-tag" v-if="floor.effect && floor.effect.tags && floor.effect.tags.length">{{
+                                    floor.effect.tags[0]
+                                }}</span>
+                                <span class="u-coin" v-if="floor.effect && floor.effect.reward"
+                                    >+{{ floor.effect.reward }}</span
+                                >
+                            </div>
+                            <div class="u-elite"></div>
                         </div>
-                    </template>
-                    <div
-                        class="u-column"
-                        :class="{
-                            'is-effect': floor.nEffectID,
-                            'is-elite': !((cIndex + 1) % 10),
-                        }"
+                    </el-tooltip>
+                </div>
+            </div>
+        </div>
+
+        <div class="m-bmap-zone m-bmap-zone--practice" v-if="practiceSection">
+            <button
+                type="button"
+                class="m-bmap-practice-toggle"
+                :class="{ 'is-open': showPractice }"
+                @click="showPractice = !showPractice"
+            >
+                <span>
+                    <strong>百战练习 · {{ practiceSection.start }}-{{ practiceSection.end }}层</strong>
+                    <em>共 {{ practiceSection.count }} 层</em>
+                </span>
+                <span class="u-toggle-text">{{ showPractice ? "收起" : "展开" }}</span>
+            </button>
+
+            <div
+                v-if="showPractice"
+                class="u-list u-list--practice"
+                :class="practiceSection.rows.length % 2 ? 'is-odd' : 'is-even'"
+            >
+                <div class="u-row" v-for="(row, index) in practiceSection.rows" :key="`practice-${index}`">
+                    <el-tooltip
+                        v-for="floor in row"
+                        :key="floor.floor"
+                        placement="top"
+                        popper-class="u-bmap-tooltip"
                     >
-                        <div class="u-img-index" @click="toMap(index * column + cIndex + 1)">
-                            <div class="u-img">
-                                <img
-                                    class="u-effect"
-                                    :src="floor.effect ? iconLink(floor.effect.dwIconID) : iconLink(18505)"
-                                />
+                        <template #content>
+                            <div class="u-tip">
+                                <div class="u-top">
+                                    <div class="u-avatar">
+                                        <img :src="floor.bossAvatar" :alt="floor.bossName" />
+                                    </div>
+                                    <div class="u-right">
+                                        <div class="u-name">{{ floor.bossName }}</div>
+                                        <div class="u-desc">
+                                            <div
+                                                v-if="floor.effect && floor.effect.tags && floor.effect.tags.length"
+                                                class="u-tag"
+                                            >
+                                                {{ floor.effect.tags.join("/") }}
+                                                + {{ floor.effect.reward }}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div v-if="floor.nEffectID && floor.effect" class="u-bottom">
+                                    <div class="u-name">{{ floor.effect.szName }}</div>
+                                    <div class="u-desc">{{ floor.effect.szDescription }}</div>
+                                </div>
                             </div>
-                            <div class="u-index">
-                                <span class="u-index-number">{{ index * column + cIndex + 1 }}</span>
+                        </template>
+                        <div
+                            class="u-column"
+                            :class="{
+                                'is-effect': floor.nEffectID,
+                                'is-elite': floor.floor > 0 && floor.floor % 10 === 0,
+                            }"
+                        >
+                            <div class="u-img-index" @click="toMap(floor.floor)">
+                                <div class="u-img">
+                                    <img
+                                        class="u-effect"
+                                        :src="floor.effect ? iconLink(floor.effect.dwIconID) : iconLink(18505)"
+                                    />
+                                </div>
+                                <span v-if="floor.bVariant" class="u-variant">异变</span>
+                                <div class="u-index">
+                                    <span class="u-index-number">{{ floor.floor }}</span>
+                                </div>
                             </div>
+                            <div class="u-name">{{ floor.bossName }}</div>
+                            <div class="u-gift">
+                                <span class="u-tag" v-if="floor.effect && floor.effect.tags && floor.effect.tags.length">{{
+                                    floor.effect.tags[0]
+                                }}</span>
+                                <span class="u-coin" v-if="floor.effect && floor.effect.reward"
+                                    >+{{ floor.effect.reward }}</span
+                                >
+                            </div>
+                            <div class="u-elite"></div>
                         </div>
-                        <div class="u-name">{{ floor.bossName }}</div>
-                        <div class="u-gift">
-                            <span class="u-tag" v-if="floor.effect && floor.effect.tags && floor.effect.tags.length">{{
-                                floor.effect.tags[0]
-                            }}</span>
-                            <span class="u-coin" v-if="floor.effect && floor.effect.reward"
-                                >+{{ floor.effect.reward }}</span
-                            >
-                        </div>
-                        <div class="u-elite"></div>
-                    </div>
-                </el-tooltip>
+                    </el-tooltip>
+                </div>
             </div>
         </div>
     </div>
@@ -65,14 +163,14 @@
 
 <script>
 import { iconLink } from "@jx3box/jx3box-common/js/utils";
-import { cloneDeep } from "lodash";
+
+const DEFAULT_PRACTICE_END_FLOOR = 80;
 
 function arr1to2(arr, number) {
+    const size = Math.max(1, Number(number) || 10);
     const arr2 = [];
-    const data = cloneDeep(arr);
-    let len = data.length;
-    for (let i = 0, j = 0; i < len; i += number, j++) {
-        arr2[j] = data.splice(0, number);
+    for (let i = 0; i < arr.length; i += size) {
+        arr2.push(arr.slice(i, i + size));
     }
     return arr2;
 }
@@ -84,14 +182,57 @@ export default {
             type: Array,
             required: true,
         },
+        mapMeta: {
+            type: Object,
+            default: null,
+        },
         column: {
             type: Number,
             default: 10,
         },
     },
+    data() {
+        return {
+            showPractice: false,
+        };
+    },
     computed: {
-        list() {
-            return arr1to2(this.maps, this.column);
+        normalizedMaps() {
+            return (this.maps || []).map((item, index) => ({
+                ...item,
+                floor: Number(item?.floor || item?.level) || index + 1,
+            }));
+        },
+        practiceEndFloor() {
+            const total = this.normalizedMaps.length;
+            if (!total) return 0;
+            const routeStart = Number(this.mapMeta?.extra?.nRouteStartLevel || 0);
+            if (Number.isInteger(routeStart) && routeStart > 1 && routeStart <= total) {
+                return routeStart - 1;
+            }
+            return total > DEFAULT_PRACTICE_END_FLOOR ? DEFAULT_PRACTICE_END_FLOOR : 0;
+        },
+        challengeSection() {
+            if (!this.normalizedMaps.length) return null;
+            const list = this.practiceEndFloor
+                ? this.normalizedMaps.slice(this.practiceEndFloor)
+                : this.normalizedMaps;
+            return {
+                start: list[0].floor,
+                end: list[list.length - 1].floor,
+                count: list.length,
+                rows: arr1to2(list, this.column),
+            };
+        },
+        practiceSection() {
+            if (!this.practiceEndFloor) return null;
+            const list = this.normalizedMaps.slice(0, this.practiceEndFloor);
+            return {
+                start: list[0].floor,
+                end: list[list.length - 1].floor,
+                count: list.length,
+                rows: arr1to2(list, this.column),
+            };
         },
     },
     methods: {
@@ -108,6 +249,61 @@ export default {
 <style lang="less">
 .m-bmap-simple {
     padding: 10px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+
+    .m-bmap-zone {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .m-bmap-zone-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 12px;
+        font-size: 13px;
+        color: #333;
+
+        span {
+            font-size: 12px;
+            color: #999;
+        }
+    }
+
+    .m-bmap-practice-toggle {
+        margin: 0 12px;
+        padding: 8px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border: 1px solid #e5e7eb;
+        border-radius: 8px;
+        background: #f9fafb;
+        color: #333;
+        cursor: pointer;
+        font-size: 13px;
+
+        em {
+            font-style: normal;
+            margin-left: 8px;
+            font-size: 12px;
+            color: #999;
+        }
+
+        .u-toggle-text {
+            font-size: 12px;
+            color: #666;
+        }
+
+        &:hover {
+            border-color: #c4b5fd;
+            background: #f5f3ff;
+        }
+    }
+
     .u-list {
         margin: 0 auto;
         position: relative;
@@ -132,7 +328,6 @@ export default {
                 width: 60px;
                 font-size: 12px;
 
-                // @s=32px @b=2px @e=@s+@b*6=44px
                 .u-elite {
                     display: none;
                     position: absolute;
@@ -150,6 +345,7 @@ export default {
                     }
                 }
                 .u-img-index {
+                    position: relative;
                     cursor: pointer;
                     &:hover {
                         .u-img {
@@ -157,6 +353,19 @@ export default {
                             transform: scale(1.1);
                         }
                     }
+                }
+                .u-variant {
+                    position: absolute;
+                    top: -4px;
+                    right: -10px;
+                    z-index: 4;
+                    padding: 0 3px;
+                    border-radius: 3px;
+                    background: #dc2626;
+                    color: #fff;
+                    font-size: 10px;
+                    line-height: 14px;
+                    transform: scale(0.85);
                 }
                 .u-img {
                     position: relative;
@@ -170,7 +379,6 @@ export default {
                     box-shadow: 0 0 1px rgba(0, 0, 0, 0.1);
                     overflow: hidden;
                     z-index: 1;
-                    // @s + @b = 34px
                     .u-effect {
                         width: 34px;
                         height: 34px;
@@ -179,11 +387,6 @@ export default {
                     }
                 }
 
-                // @s=32px @b=2px @mark=16px
-                // top: @s - @b - @mark/2 = 32 - 2 - 8 = 22px
-                // margin-left: -@mark/2 = -8px
-                // left: (-@mark - @b)/2 - 1px = (-16 - 2)/2 - 1 = -9 - 1 = -10px
-                // width: (@mark + @b)*2 = (16+2)*2 = 36px
                 .u-index {
                     position: absolute;
                     top: 22px;
@@ -257,28 +460,26 @@ export default {
                         height: 95px;
                         background-color: @border-color;
                     }
-                    &:not(:last-of-type) {
-                        .u-column {
-                            &:last-of-type {
-                                &::before {
-                                    position: absolute;
-                                    left: -15px;
-                                    top: 16px;
-                                    content: "";
-                                    width: 15px;
-                                    height: 1px;
-                                    background-color: @border-color;
-                                }
-                            }
-                            &::after {
+                    .u-column {
+                        &:last-of-type {
+                            &::before {
                                 position: absolute;
-                                right: -15px;
+                                left: -15px;
                                 top: 16px;
                                 content: "";
-                                width: 20px;
+                                width: 15px;
                                 height: 1px;
                                 background-color: @border-color;
                             }
+                        }
+                        &::after {
+                            position: absolute;
+                            right: -15px;
+                            top: 16px;
+                            content: "";
+                            width: 20px;
+                            height: 1px;
+                            background-color: @border-color;
                         }
                     }
                 }

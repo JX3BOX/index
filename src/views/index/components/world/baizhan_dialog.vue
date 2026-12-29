@@ -9,7 +9,7 @@
         :width="isPhone ? '100%' : '800px'"
     >
         <div class="m-baizhan-wrapper" v-loading="loading">
-            <baizhan-map v-if="maps.length" :maps="maps" :column="column"></baizhan-map>
+            <baizhan-map v-if="maps.length" :maps="maps" :map-meta="mapMeta" :column="column"></baizhan-map>
         </div>
     </el-dialog>
 </template>
@@ -75,6 +75,7 @@ export default {
             loading: false,
             bosses: [],
             effectsData: [],
+            mapMeta: null,
             maps: [],
             column: 10,
         };
@@ -145,15 +146,20 @@ export default {
         async loadMap() {
             const res = await $cms().get("/api/cms/app/monster/map");
             if (res.data?.code !== 0) return;
+            this.mapMeta = res.data?.data || null;
             const data = res.data?.data?.data || [];
-            this.maps = data.map((item) => ({
-                ...item,
-                boss: this.bosses.find((b) => b.id === item.dwBossID),
-                bossName: this.bosses.find((b) => b.id === item.dwBossID)?.name,
-                bossLink: this.bosses.find((b) => b.id === item.dwBossID)?.link,
-                bossAvatar: this.bosses.find((b) => b.id === item.dwBossID)?.avatar,
-                effect: this.effectsData.find((e) => e.nID === item.nEffectID),
-            }));
+            this.maps = data.map((item, index) => {
+                const boss = this.bosses.find((b) => b.id === item.dwBossID);
+                return {
+                    ...item,
+                    floor: Number(item.level) || index + 1,
+                    boss,
+                    bossName: boss?.name,
+                    bossLink: boss?.link,
+                    bossAvatar: boss?.avatar,
+                    effect: this.effectsData.find((e) => e.nID === item.nEffectID),
+                };
+            });
         },
         async loadData() {
             this.loading = true;
