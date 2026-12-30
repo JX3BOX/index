@@ -228,6 +228,7 @@
                                 {{ platform === "apple" ? "iPhone / iPad" : "Android / HarmonyOS" }}
                             </strong>
                             <p>{{ $t("download.home." + platform) }}</p>
+                            <small v-if="platform === 'android'">* {{ $t("download.home.androidNote") }}</small>
                         </div>
                     </div>
                     <figure>

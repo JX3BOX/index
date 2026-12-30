@@ -14,7 +14,8 @@ export default {
         description: "Mở JX3BOX trong trình duyệt điện thoại và thêm vào màn hình chính để mở bản web chỉ với một lần chạm.",
         open: "Mở trang chủ JX3BOX",
         apple: "Trong Safari, chạm Chia sẻ, chọn Thêm vào Màn hình chính rồi chạm Thêm.",
-        android: "Mở menu trình duyệt, chọn Thêm vào màn hình chính hoặc Thêm vào màn hình nền rồi xác nhận.",
+        android: "Mở menu trình duyệt và chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.",
+        androidNote: "Một số thiết bị hoặc trình duyệt chỉ hỗ trợ tạo lối tắt mở trong trình duyệt.",
         scan: "Quét mã để mở JX3BOX",
     },
     hero: {
