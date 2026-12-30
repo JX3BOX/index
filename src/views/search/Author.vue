@@ -1,166 +1,97 @@
 <template>
-    <div class="m-author m-block" v-loading="loading">
-        <ul class="u-list" v-if="data.length">
-            <li class="u-item" v-for="(item, i) in data" :key="'item-' + i">
-                <a class="u-author" :href="formatURL(item)" target="_blank">
-                    <img class="u-avatar" :src="formatAvatar(item.user_avatar)" :alt="item.display_name" />
-                    <b class="u-name">{{ item.display_name }}</b>
-                    <span class="u-desc">{{ item.user_bio }}</span>
-                </a>
-            </li>
-        </ul>
-        <el-alert v-else class="m-archive-null" title="没有找到相关条目" type="info" center show-icon> </el-alert>
-        <el-button
-            class="m-archive-more"
-            type="primary"
-            :class="{ show: hasNextPage }"
-            :loading="loading"
-            @click="appendPage(++page)"
-            :icon="ArrowDown"
-            >加载更多</el-button
-        >
-        <el-pagination
-            class="m-archive-pages"
-            layout="prev, pager, next"
-            background
-            hide-on-single-page
-            v-model:page-size="per"
-            :total="total"
-            v-model:current-page="page"
-            @current-change="changePage"
-        >
-        </el-pagination>
-    </div>
+    <a class="m-search-user" data-kind="author" :href="profileLink(item.ID)" target="_blank" rel="noopener">
+        <el-avatar :size="52" :src="showAvatar(item.user_avatar, 'm')">
+            <img :src="showAvatar('', 'm')" alt="" />
+        </el-avatar>
+        <div class="u-info">
+            <div class="u-name">
+                <h2><Highlight :text="item.display_name || '匿名'" :keyword="keyword" /></h2>
+                <span class="u-id" :class="{ 'is-match': isExactUid(item.ID) }">UID {{ item.ID }}</span>
+            </div>
+            <p v-if="item.user_bio && item.user_bio !== 'null'">
+                <Highlight :text="item.user_bio" :keyword="keyword" :leading-chars="18" />
+            </p>
+        </div>
+        <el-icon class="u-more"><ArrowRight /></el-icon>
+    </a>
 </template>
 
 <script>
+import { ArrowRight } from "@element-plus/icons-vue";
 import { authorLink, showAvatar } from "@jx3box/jx3box-common/js/utils";
-import { ArrowDown } from "@element-plus/icons-vue";
-import { getAuthor } from "@/service/search";
+import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
+import Highlight from "./Highlight.vue";
+
 export default {
     name: "Author",
-    data: function () {
-        return {
-            ArrowDown,
-            loading: false,
-            data: [], //数据列表
-            total: 1, //总条目数
-            pages: 1, //总页数
-            page: 1, //当前页数
-            per: 10, //每页条目
-        };
-    },
-    computed: {
-        q: function () {
-            return this.$store.state.q;
-        },
-        hasNextPage: function () {
-            return this.total > 1 && this.page < this.pages;
-        },
-    },
+    components: { ArrowRight, Highlight },
+    props: { keyword: { type: String, required: true }, item: { type: Object, required: true } },
     methods: {
-        formatURL(item) {
-            return authorLink(item.ID);
+        showAvatar,
+        isExactUid(id) {
+            return this.keyword.replace(/^0+/, "") === String(id);
         },
-        formatAvatar(url) {
-            return showAvatar(url, "m");
+        profileLink(id) {
+            return new URL(authorLink(id), jx3box.__Root).href;
         },
-        loadData: function (i = 1, append = false) {
-            this.loading = true;
-            getAuthor(this.q, i)
-                .then((res) => {
-                    if (append) {
-                        this.data = this.data.concat(res.data.data.list);
-                    } else {
-                        window.scrollTo(0, 0);
-                        this.data = res.data.data.list;
-                    }
-                    this.total = res.data.data.total;
-                    this.pages = res.data.data.pages;
-                })
-                .finally(() => {
-                    this.loading = false;
-                });
-        },
-        changePage: function (i) {
-            this.loadData(i);
-        },
-        appendPage: function (i) {
-            this.loadData(i, true);
-        },
-    },
-    watch: {
-        q: function () {
-            this.page = 1;
-            this.loadData();
-        },
-    },
-    mounted: function () {
-        this.loadData();
     },
 };
 </script>
 
 <style lang="less">
-@import "@/assets/css/search/var.less";
-
-//搜索结果
-.m-author {
-    a {
-        color: @hover;
+.m-search-user {
+    display: flex;
+    align-items: center;
+    padding: 20px 0;
+    gap: 16px;
+    border-bottom: 1px solid #edf0f4;
+    .el-avatar {
+        background-color: #f6f7fa;
     }
-    .u-list {
-        padding: 0;
-        margin: 0;
+    .u-info {
+        min-width: 0;
+        flex: 1;
+        overflow-wrap: anywhere;
     }
-
-    .u-item {
-        margin-bottom: @space;
-        list-style: none;
-    }
-
-    .u-author {
-        display: block;
-        padding: 10px;
-        border: 1px solid #eee;
-        border-radius: 3px;
-        *zoom: 1;
-        img {
-            width: 68px;
-            height: 68px;
-        }
-        &:after {
-            content: "";
-            display: table;
-            clear: both;
-        }
-        background-color: #fafbfc;
-        &:hover {
-            border-color: #ddd;
-        }
-    }
-
-    .u-avatar {
-        float: left;
-        margin-right: @space;
-    }
-
     .u-name {
-        font-size: 16px;
-        line-height: 1.5;
-        letter-spacing: 0.6px;
-        color: @hover;
-        display: block;
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 10px;
+        color: #202637;
+        h2 {
+            font-size: 17px;
+            font-weight: 600;
+        }
+        .u-id {
+            font-size: 13px;
+            color: #80899c;
+            &.is-match {
+                color: @v4primary;
+                background: #eeefff;
+                padding: 1px 6px;
+                border-radius: 4px;
+                font-weight: 600;
+            }
+        }
     }
-
-    .u-desc {
-        display: block;
+    p {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
         font-size: 14px;
         line-height: 1.6;
-        color: @desc;
-        letter-spacing: 0.6px;
-        b {
-            color: @pink;
+        margin-top: 5px;
+        color: #616b7b;
+    }
+    .u-more {
+        color: #acb3c0;
+    }
+    &:hover {
+        .u-name,
+        .u-more {
+            color: @v4primary;
         }
     }
 }

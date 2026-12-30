@@ -1,138 +1,107 @@
 <template>
-    <div class="m-post m-block" v-loading="loading">
-        <ul class="u-list" v-if="data.length">
-            <li class="u-item" v-for="(item, i) in data" :key="'item-' + i">
-                <a class="u-title" :href="formatURL(item)" target="_blank"
-                    ><i class="u-client" :class="showClientCls(item.client)">{{ formatClient(item.client) }}</i
-                    ><span class="u-text">{{ item.post_title || "无标题" }}</span></a
+    <article class="m-search-result" :class="{ 'is-classic': classic }" :data-kind="item.name">
+        <a class="u-link" :href="url" target="_blank" rel="noopener">
+            <h3 class="u-title">
+                <span v-if="!classic" class="u-source">{{ source }}</span>
+                <span class="u-heading"><Highlight :text="title" :keyword="keyword" /></span>
+            </h3>
+            <p v-if="snippet" class="u-snippet"><Highlight :text="snippet" :keyword="keyword" :leading-chars="22" /></p>
+            <div class="u-meta">
+                <span v-if="classic" class="u-source">{{ source }}</span>
+                <span v-if="item.author && (item.name !== 'wiki' || item.showAuthor)" class="u-author">
+                    <el-icon><User /></el-icon><span>{{ item.author }}</span>
+                </span>
+                <time v-if="item.updated_at" :datetime="date"
+                    ><el-icon v-if="!classic"><Calendar /></el-icon>{{ date }}</time
                 >
-                <span class="u-link"
-                    ><time class="u-date"
-                        >{{ formatDate(item.post_modified || item.post_date) }} @ {{ getAuthorName(item) }}</time
-                    ><span class="u-type">{{ formatType(item.post_type) }}</span></span
-                >
-                <!-- <span class="u-desc">{{ item.post_content | formatContent }}</span> -->
-            </li>
-        </ul>
-        <el-alert v-else class="m-archive-null" title="没有找到相关条目" type="info" center show-icon> </el-alert>
-        <el-button
-            class="m-archive-more"
-            type="primary"
-            :class="{ show: hasNextPage }"
-            :loading="loading"
-            @click="appendPage(++page)"
-            :icon="ArrowDown"
-            >加载更多</el-button
-        >
-        <el-pagination
-            class="m-archive-pages"
-            layout="prev, pager, next"
-            background
-            hide-on-single-page
-            v-model:page-size="per"
-            :total="total"
-            v-model:current-page="page"
-            @current-change="changePage"
-        >
-        </el-pagination>
-    </div>
+                <span v-if="client || category" class="u-classification">
+                    <span v-if="client" class="u-client" :class="classic ? '' : ['i-client', `i-client-${item.client}`]">{{ client }}</span>
+                    <span v-if="category" class="u-category">{{ category }}</span>
+                </span>
+            </div>
+        </a>
+        <el-image
+            v-if="cover"
+            class="u-cover"
+            :src="cover"
+            :preview-src-list="[resolveImagePath(item.convert_image)]"
+            fit="cover"
+            loading="lazy"
+            preview-teleported
+            alt="预览配图"
+            @error="coverFailed = true"
+        />
+    </article>
 </template>
 
 <script>
-import dateFormat from "@/utils/dateFormat";
-import { ArrowDown } from "@element-plus/icons-vue";
+import { User, Calendar } from "@element-plus/icons-vue";
+import { getThumbnail, resolveImagePath } from "@jx3box/jx3box-common/js/utils";
+import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
+import typeName from "@/assets/data/type.json";
+import categories from "@/assets/data/search-category.json";
+import Highlight from "./Highlight.vue";
 
-import { getPost } from "@/service/search";
-import { getPostLink } from "@/utils/common.js";
-import { getTypeLabel } from "@jx3box/jx3box-common/js/utils";
+function plainText(value) {
+    return String(value || "")
+        .replace(/<[^>]*>/g, " ")
+        .replace(/&nbsp;|\s+/g, " ")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, "&")
+        .trim();
+}
 
-import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
-
-const { __clients } = JX3BOX;
 export default {
     name: "Post",
-    data: function () {
-        return {
-            ArrowDown,
-            loading: false,
-            data: [], //数据列表
-            total: 1, //总条目数
-            pages: 1, //总页数
-            page: 1, //当前页数
-            per: 10, //每页条目
-        };
+    components: { Highlight, User, Calendar },
+    props: {
+        classic: Boolean,
+        item: { type: Object, required: true },
+        keyword: { type: String, required: true },
+    },
+    data() {
+        return { coverFailed: false };
     },
     computed: {
-        q: function () {
-            return this.$store.state.q;
+        source() {
+            const names = { community_discussion_topic: "帖子", community_discussion_topic_reply: "回帖" };
+            return this.item.label || names[this.item.name] || typeName[this.item.name] || "内容";
         },
-        hasNextPage: function () {
-            return this.total > 1 && this.page < this.pages;
+        category() {
+            const { category, subcategory } = this.item;
+            const labels = [categories[category] || category, subcategory];
+            return labels
+                .filter((s) => s && !/^\d+$/.test(s) && ![this.source, "通用", "骚图"].includes(s))
+                .join(" · ");
         },
-    },
-    methods: {
-        formatURL(item) {
-            const client = item.client || "std";
-            return getPostLink(item.post_type, item.ID, client);
+        date() {
+            return this.item.updated_at?.slice(0, 10);
         },
-        formatContent(content) {
-            return (
-                content &&
-                content
-                    .replace(/<[^>]*>|/g, "")
-                    .replace(/&nbsp;/g, "")
-                    .slice(0, 200)
-            );
+        client() {
+            return jx3box.__clients[this.item.client];
         },
-        formatDate(date) {
-            return dateFormat(new Date(date));
+        title() {
+            return plainText(this.item.title) || this.excerpt || this.source;
         },
-        formatClient(val = "std") {
-            const client = val || "std";
-            return __clients[client];
+        excerpt() {
+            // 旧索引中的宏正文可能是被截断的 JSON，只展示可读的说明。
+            const { name, content, subtitle } = this.item;
+            return plainText(name === "wp_post_meta" ? subtitle : content || subtitle);
         },
-        formatType(val) {
-            return getTypeLabel(val) || "未知";
+        snippet() {
+            return this.excerpt === this.title ? "" : this.excerpt;
         },
-        loadData: function (i = 1, append = false) {
-            this.loading = true;
-            getPost(this.q, i)
-                .then((res) => {
-                    if (append) {
-                        this.data = this.data.concat(res.data.data.list || []);
-                    } else {
-                        window.scrollTo(0, 0);
-                        this.data = res.data.data.list || [];
-                    }
-                    this.total = res.data.data.total;
-                    this.pages = res.data.data.pages;
-                })
-                .finally(() => {
-                    this.loading = false;
-                });
+        url() {
+            const root = this.item.client === "origin" ? jx3box.__OriginRoot : jx3box.__Root;
+            return root + (this.item.link || "").replace(/^\/+/, "");
         },
-        changePage: function (i) {
-            this.loadData(i);
-        },
-        appendPage: function (i) {
-            this.loadData(i, true);
-        },
-        showClientCls: function (client = "std") {
-            client = client || "std";
-            return "i-client-" + client;
-        },
-        getAuthorName: function (item) {
-            return item.author_info?.display_name || item.author || "匿名";
+        cover() {
+            if (this.coverFailed || !this.item.convert_image) return "";
+            const image = resolveImagePath(this.item.convert_image);
+            return image.includes("?") ? image : getThumbnail(image, [288, 176]);
         },
     },
-    watch: {
-        q: function () {
-            this.page = 1;
-            this.loadData();
-        },
-    },
-    mounted: function () {
-        this.loadData();
-    },
+    methods: { resolveImagePath },
 };
 </script>

@@ -1,276 +1,316 @@
 <template>
-	<div class="m-search_all" v-loading="loading">
-		<div class="m-filter" :class="{ show }">
-			<el-divider class="m-filter-folder" content-position="left" @click="changeShow">
-				筛选
-				<el-icon v-if="show"><CaretBottom /></el-icon>
-				<el-icon v-else><CaretTop /></el-icon>
-			</el-divider>
-			<div class="m-filter-box" v-for="(item, i) in search" :key="i" v-show="show">
-				<span class="u-label">{{ item.label }}</span>
-				<el-checkbox-group class="u-group" v-model="item.list">
-					<el-checkbox :value="check.label" v-for="(check, key) in filterItem(i)" :key="key">
-						{{ typeName[check.label] || check.label }}
-						<span class="u-count">({{ check.count }})</span>
-					</el-checkbox>
-				</el-checkbox-group>
-			</div>
-			<div class="m-filter-box">
-				<span class="u-label">时间</span>
-				<el-radio-group class="u-group" v-model="filter_start_time">
-					<el-radio :value="item.value" v-for="(item, i) in filter_time.list" :key="i">{{ item.label }}</el-radio>
-				</el-radio-group>
-			</div>
-		</div>
-		<ul class="m-result m-post" v-if="data.length">
-			<li class="u-item" v-for="(item, i) in data" :key="i">
-				<div class="u-info">
-					<a class="u-title" :href="resultLink(item)" target="_blank">
-						<i class="u-client" v-if="item.client" :class="`i-client-${item.client}`">{{ clientKey(item.client) }}</i>
-						<span class="u-text">{{ item.title ||item.content || "无标题" }}</span>
-					</a>
-					<span class="u-link">
-						<span class="u-date">{{ item.updated_at }}</span> <template v-if="item.name != 'wiki'">@ {{ item.author }}</template>
-					</span>
-				</div>
-				<el-image class="u-img" :src="resolveImagePath(item.convert_image)" fit="cover" v-if="item.convert_image" :preview-src-list="[resolveImagePath(item.convert_image)]"></el-image>
-			</li>
-		</ul>
-		<el-alert v-else class="m-archive-null" title="没有找到相关条目" type="info" center show-icon> </el-alert>
-		<el-button class="m-archive-more" type="primary" :class="{ show: hasNextPage }" :loading="loading" @click="appendPage(++page)" :icon="ArrowDown">加载更多</el-button>
-		<el-pagination class="m-archive-pages" layout="prev, pager, next" background hide-on-single-page v-model:page-size="per" :total="total" v-model:current-page="page" @current-change="changePage"> </el-pagination>
-		<el-backtop :bottom="40" :right="20"></el-backtop>
-	</div>
+    <section class="m-search-content">
+        <div class="m-search-toolbar">
+            <template v-if="!classic">
+                <el-select
+                    v-if="sources.length > 3"
+                    class="u-source-select"
+                    aria-label="作品类型"
+                    :model-value="scope || 'all'"
+                    @change="$emit('scope', $event === 'all' ? '' : $event)"
+                >
+                    <el-option
+                        v-for="source in sources"
+                        :key="source.value"
+                        :value="source.value || 'all'"
+                        :label="source.value ? source.label : '全部作品'"
+                    />
+                </el-select>
+                <div class="m-search-scopes" role="group" aria-label="作品类型">
+                    <button
+                        v-for="source in sources"
+                        :key="source.value"
+                        type="button"
+                        :aria-pressed="source.value === scope"
+                        @click="$emit('scope', source.value)"
+                    >
+                        {{ source.label }}
+                    </button>
+                </div>
+            </template>
+            <div v-else class="u-summary">
+                <h2>{{ fallback ? "旧版搜索结果" : "搜索结果" }}</h2>
+                <span v-if="count" class="u-count">约 {{ count.toLocaleString() }} 条</span>
+            </div>
+            <div class="u-tools">
+                <button v-if="filterCount" class="u-reset" type="button" @click="reset">重置</button>
+                <button
+                    type="button"
+                    class="u-filter"
+                    :class="{ 'is-active': expanded || filterCount }"
+                    :aria-expanded="expanded"
+                    aria-controls="search-filters"
+                    @click="expanded = !expanded"
+                >
+                    <el-icon><Operation /></el-icon>
+                    筛选<span v-if="filterCount" class="u-badge">{{ filterCount }}</span>
+                </button>
+            </div>
+        </div>
+        <div id="search-filters" v-show="expanded" class="m-search-filter">
+            <div v-for="group in groups" :key="group.key" class="m-search-filter__row">
+                <span class="u-label">{{ group.label }}</span>
+                <el-checkbox-group v-model="filters[group.key]" :aria-label="group.label">
+                    <el-checkbox v-for="item in group.options" :key="item.value" :value="item.value">
+                        {{ item.label }} <span class="u-total">{{ item.total }}</span>
+                    </el-checkbox>
+                </el-checkbox-group>
+            </div>
+            <div class="m-search-filter__row">
+                <span class="u-label">时间</span>
+                <el-radio-group v-model="filters.days" aria-label="时间">
+                    <el-radio v-for="(label, days) in periods" :key="days" :value="Number(days)">{{ label }}</el-radio>
+                </el-radio-group>
+            </div>
+        </div>
+        <ResultList :request="request || (classic ? getClassic : getWorks)" :params="params" @loaded="onLoaded">
+            <template #default="{ items }">
+                <template v-for="item in items" :key="item.mix_id">
+                    <slot :item="item"><Post :item="item" :keyword="keyword" :classic="classic && !fallback" /></slot>
+                </template>
+            </template>
+            <template #empty>
+                没有找到相关{{ classic ? "结果" : "作品" }}
+                <el-button v-if="filterCount" link type="primary" @click="reset">清除筛选</el-button>
+                <el-button v-else-if="!classic" link type="primary" @click="$emit('classic')">试试旧版搜索</el-button>
+            </template>
+        </ResultList>
+        <p v-if="limit && count > limit" class="u-search-limit">仅展示前 {{ limit }} 条结果，可通过筛选缩小范围</p>
+    </section>
 </template>
 
 <script>
-import { markRaw } from "vue";
-import { geSearch } from "@/service/search";
-import { ArrowDown, CaretBottom, CaretTop } from "@element-plus/icons-vue";
-import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
+import { Operation } from "@element-plus/icons-vue";
+import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
 import typeName from "@/assets/data/type.json";
-import { resolveImagePath } from "@jx3box/jx3box-common/js/utils";
+import categories from "@/assets/data/search-category.json";
+import { getClassic, getWorks } from "@/service/search";
+import Post from "./Post.vue";
+import ResultList from "./ResultList.vue";
 
-const { __clients, __Root, __OriginRoot } = JX3BOX;
+const fields = { name: "来源", client: "客户端", author: "作者", category: "分类" };
+const emptyFilters = () => ({ name: [], client: [], author: [], category: [], days: 0 });
+
 export default {
-	name: "All",
-	components: {
-		CaretBottom,
-		CaretTop,
-	},
-	data: function () {
-		return {
-			ArrowDown: markRaw(ArrowDown),
-			loading: false,
-			data: [], //数据列表
-			distribution: [], //分布
-
-			total: 1, //总条目数
-			pages: 1, //总页数
-			page: 1, //当前页数
-			per: 10, //每页条目
-			show: true,
-			search: {
-				filter_name: {
-					label: "来源",
-					list: [],
-				},
-				filter_client: {
-					label: "客户端",
-					list: [],
-				},
-				filter_author: {
-					label: "作者",
-					list: [],
-				},
-				filter_category: {
-					label: "分类",
-					list: [],
-				},
-			},
-			filter_start_time: "",
-			filter_time: {
-				label: "时间",
-				list: [
-					{ label: "不限", value: "" },
-					{ label: "近一周", value: new Date() - 7 * 24 * 60 * 60 * 1000 },
-					{ label: "近一月", value: new Date() - 30 * 24 * 60 * 60 * 1000 },
-					{ label: "近三月", value: new Date() - 90 * 24 * 60 * 60 * 1000 },
-					{ label: "近半年", value: new Date() - 180 * 24 * 60 * 60 * 1000 },
-					{ label: "近一年", value: new Date() - 365 * 24 * 60 * 60 * 1000 },
-				],
-			},
-            params: {},
-		};
-	},
-	computed: {
-		q: function () {
-			return this.$store.state.q;
-		},
-		hasNextPage: function () {
-			return this.total > 1 && this.page < this.pages;
-		},
-		typeName() {
-			return { ...typeName, ...__clients };
-		},
-	},
-	methods: {
-		resolveImagePath,
-		loadData(i = 1, append = false, params = this.params) {
-			this.loading = true;
-			const _params = Object.assign({ q: this.q, pageIndex: i, filter_start_time: ~~(this.filter_start_time / 1000) }, params);
-			geSearch(_params)
-				.then((res) => {
-					const data = res.data.data;
-					const { distribution, hits, page } = data;
-					if (append) {
-						this.data = this.data.concat(hits || []);
-					} else {
-						window.scrollTo(0, 0);
-						this.data = hits || [];
-					}
-					this.distribution = this.filterGroup(distribution);
-					this.total = page.total;
-					this.pages = page.pageTotal;
-				})
-				.finally(() => {
-					this.loading = false;
-				});
-		},
-		clientKey(val) {
-			return __clients[val];
-		},
-		filterGroup(data) {
-			return Object.keys(data).map((key) => {
-				let list = [];
-
-				list = Object.keys(data[key]).map((k) => {
-					return {
-						label: k.trim(),
-						count: data[key][k],
-					};
-				});
-				list.sort((a, b) => {
-					return b.count - a.count;
-				});
-				return { [`filter_${key}`]: list.length < 10 ? list : list.slice(0, 10) };
-			});
-		},
-		filterItem(key) {
-			const list = this.distribution;
-			let _list = [];
-			for (var i = 0; i < list.length; i++) {
-				if (key in list[i]) {
-					_list = list[i][key];
-				}
-			}
-			return _list;
-		},
-		resultLink({ client, link }) {
-			const domain = client == "origin" ? __OriginRoot : __Root;
-			const _link = link.indexOf("/") === 0 ? link.slice(1) : link;
-			return domain + _link;
-		},
-		changeShow() {
-			this.show = !this.show;
-		},
-		changePage(i) {
-			this.loadData(i);
-		},
-		appendPage(i) {
-			this.loadData(i, true);
-		},
-	},
-	watch: {
-		search: {
-			deep: true,
-			handler: function (obj) {
-				const params = {};
-				Object.keys(obj).forEach((key) => {
-					if (obj[key].list.length) params[key] = obj[key].list.join(",");
-				});
-				this.params = params;
-				this.loadData(1, false, this.params);
-			},
-		},
-		q: function () {
-			this.page = 1;
-			this.loadData();
-		},
-		filter_start_time: function (val) {
-			this.loadData(1);
-		},
-	},
-	mounted: function () {
-		this.loadData();
-	},
+    name: "ContentSearch",
+    components: { Operation, Post, ResultList },
+    props: {
+        keyword: { type: String, required: true },
+        classic: Boolean,
+        fallback: Boolean,
+        request: Function,
+        scope: { type: String, required: true },
+        sources: {
+            type: Array,
+            default: () => [
+                { value: "", label: "全部" },
+                { value: "article", label: "文章" },
+                { value: "topic", label: "帖子" },
+            ],
+        },
+    },
+    emits: ["scope", "classic"],
+    data() {
+        return {
+            periods: { 0: "不限", 7: "近一周", 30: "近一月", 90: "近三月", 180: "近半年", 365: "近一年" },
+            expanded: false,
+            filters: emptyFilters(),
+            distribution: {},
+            count: 0,
+            limit: 0,
+        };
+    },
+    computed: {
+        params() {
+            const params = { q: this.keyword };
+            if (!this.classic) params.scope = this.scope;
+            for (const key of Object.keys(fields)) {
+                if (this.filters[key].length) params["filter_" + key] = this.filters[key].join(",");
+            }
+            if (this.filters.days) params.filter_start_time = Math.floor(Date.now() / 1000) - this.filters.days * 86400;
+            return params;
+        },
+        filterCount() {
+            return Object.keys(fields).reduce((n, key) => n + this.filters[key].length, this.filters.days ? 1 : 0);
+        },
+        groups() {
+            const labels = { name: typeName, client: jx3box.__clients, category: categories };
+            return Object.entries(fields)
+                .filter(([key]) => this.classic || key !== "name")
+                .map(([key, label]) => {
+                    const options = Object.entries(this.distribution[key] || {})
+                        .filter(([value]) => value.trim())
+                        .sort((a, b) => b[1] - a[1])
+                        .slice(0, key === "name" ? undefined : 10)
+                        .map(([value, total]) => ({ value, total, label: labels[key]?.[value] || value }));
+                    return { key, label, options };
+                })
+                .filter((group) => group.options.length);
+        },
+    },
+    watch: {
+        params() {
+            this.count = 0;
+        },
+        scope() {
+            this.reset();
+            this.distribution = {};
+        },
+    },
+    methods: {
+        getClassic,
+        getWorks,
+        reset() {
+            this.filters = emptyFilters();
+        },
+        onLoaded({ total, distribution }) {
+            // 保留完整的可选项，勾选一项后仍能继续多选或取消。
+            if (!this.filterCount) this.distribution = distribution;
+            // 老接口的分页总数有上限，来源分布提供各来源的估算命中数。
+            this.limit = total;
+            this.count = Object.values(distribution.name || {}).reduce((sum, n) => sum + n, 0) || total;
+        },
+    },
 };
 </script>
 
 <style lang="less">
-.m-search_all {
-	.r(4px);
-	.mt(20px);
-	box-shadow: 0 0 5px #dcdfe6;
-	background-color: #fff;
-	padding: 20px;
-
-	.m-filter {
-		.el-divider {
-			cursor: pointer;
-		}
-		.u-label {
-			.fz(12px,2);
-			color: #888;
-		}
-		.u-count {
-			color: #999;
-		}
-		&.show {
-			.pb(20px);
-			border-bottom: 1px dashed #dcdfe6;
-		}
-		&-box {
-			.flex;
-			.mt(10px);
-			gap: 5px;
-			flex-direction: column;
-			.u-group {
-				.flex;
-				.pl(20px);
-				flex-wrap: wrap;
-				gap: 10px;
-			}
-			&:first-child {
-				.mt(0);
-			}
-			.el-checkbox__label {
-				.fz(13px);
-			}
-		}
-	}
-	.m-result {
-		padding: 0 20px;
-        margin-top: 20px;
-		.u-item {
-			.w(100%);
-			.flex;
-			.mb(20px);
-			gap: 10px;
-			justify-content: space-between;
-			.u-img {
-				.r(10px);
-				.h(48px);
-				max-width: 120px;
-			}
-			.u-info {
-				.flex;
-				flex-direction: column;
-			}
-		}
-	}
-}
-.m-filter-folder {
-	margin-top: 10px;
+.m-search-content {
+    .m-search-toolbar {
+        padding: 22px 0 12px;
+        border-bottom: 1px solid var(--line);
+    }
+    .u-source-select {
+        display: none;
+        width: 140px;
+    }
+    .u-search-limit {
+        text-align: center;
+        color: var(--muted);
+        font-size: 13px;
+    }
+    @media (max-width: 740px), (min-width: 901px) and (max-width: 1060px) {
+        .u-source-select {
+            display: block;
+        }
+        .u-source-select + .m-search-scopes {
+            display: none;
+        }
+    }
+    .u-summary,
+    .u-tools,
+    .u-filter {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+    .u-summary h2 {
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 24px;
+    }
+    .u-reset {
+        font-size: 13px;
+        color: @v4primary;
+        padding: 8px 4px;
+    }
+    .u-filter {
+        min-height: 36px;
+        padding: 0 13px;
+        gap: 7px;
+        color: #535d71;
+        background: #f4f5f9;
+        border-radius: 10px;
+        font-size: 14px;
+        .el-icon {
+            font-size: 16px;
+        }
+        &.is-active,
+        &:hover {
+            color: @v4primary;
+            background: var(--tint);
+        }
+        .u-badge {
+            font-size: 12px;
+            color: #fff;
+            background: @v4primary;
+            border-radius: 12px;
+            min-width: 18px;
+            line-height: 18px;
+            padding: 0 4px;
+        }
+    }
+    .m-search-filter {
+        padding: 14px 20px;
+        border-radius: 10px;
+        margin: 12px 0 0;
+        background: #f7f8fb;
+        .m-search-filter__row {
+            display: flex;
+            align-items: baseline;
+            font-size: 13px;
+            gap: 8px;
+            & + .m-search-filter__row {
+                margin-top: 8px;
+            }
+        }
+        .u-label {
+            min-width: 55px;
+            color: #737d90;
+        }
+        .el-radio-group,
+        .el-checkbox-group {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            column-gap: 16px;
+        }
+        .el-radio,
+        .el-checkbox {
+            height: 34px;
+            margin: 0;
+            max-width: 100%;
+        }
+        .el-checkbox__label,
+        .el-radio__label {
+            padding-left: 6px;
+            font-size: 13px;
+            font-weight: 400;
+            text-overflow: ellipsis;
+            overflow: hidden;
+        }
+        .u-total {
+            font-size: 12px;
+            color: #868fa0;
+        }
+    }
+    @media (max-width: 540px) {
+        .m-search-toolbar {
+            padding: 16px 0 10px;
+            gap: 8px;
+        }
+        .u-summary,
+        .u-tools {
+            gap: 8px;
+        }
+        .u-summary h2 {
+            font-size: 16px;
+        }
+        .u-count {
+            font-size: 12px;
+        }
+        .u-filter {
+            padding: 0 10px;
+            gap: 5px;
+        }
+        .m-search-filter {
+            padding: 12px;
+            .m-search-filter__row {
+                flex-direction: column;
+                gap: 0;
+            }
+        }
+    }
 }
 </style>
