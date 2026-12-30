@@ -1,7 +1,7 @@
 {
     "name": "剑网3魔盒",
     "short_name": "剑网3魔盒",
-    "start_url": "./",
+    "start_url": "/mobile",
     "scope": "/",
     "display": "standalone",
     "background_color": "#ffffff",
