@@ -10,13 +10,19 @@
         @scope="scope = $event"
         @classic="navigate('classic')"
     >
-        <template #default="{ item }">
+        <template v-if="query.type === 'post'" #default="{ item }">
             <Versions v-if="item.versions" :keyword="query.q" :versions="item.versions" />
             <Post v-else :item="item" :keyword="query.q" />
         </template>
     </ContentResults>
     <BoxResults v-else-if="query.type === 'box'" :keyword="query.q" :client="query.client" :examples="objects" />
-    <GamePreview v-else-if="query.type === 'game'" :key="query.q" :keyword="query.q" />
+    <GamePreview
+        v-else-if="query.type === 'game'"
+        :key="query.q + ':' + query.scope"
+        :keyword="query.q"
+        :scope="query.scope"
+        :client="query.client"
+    />
     <section v-else class="m-search-answer">
         <header>
             <Spark />

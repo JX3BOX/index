@@ -6,10 +6,10 @@ import school from "./assets/school.png";
 import hj from "./assets/hj.png";
 import lj from "./assets/lj.png";
 
-import chest from "./assets/doodad.png";
 import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
 
-export function destination(path) {
+export function destination(path, client) {
+    if (client === "origin" && path.startsWith("/pvx/partner/")) return new URL(path, jx3box.__OriginRoot).href;
     return new URL(path, jx3box.__Root).href;
 }
 const mapImage = (id) => jx3box.__imgPath + "map/maps/map_" + id + "_0.png";
@@ -163,13 +163,14 @@ export const examples = {
             {
                 type: "NPC",
                 title: "刘小刀",
+                image: icon(109),
                 meta: "NPC · 稻香村村民",
                 link: "/app/database/?type=npc&query=300340&client=std",
             },
             {
                 type: "交互物",
                 title: "宝箱",
-                image: chest,
+                image: icon(10909),
                 meta: "交互物 · 稻香村_桃园非梦",
                 link: "/app/database/?type=doodad&query=30015&client=std",
             },
@@ -309,9 +310,9 @@ export const groups = [
         rows: [
             ["跟宠", "瓜皮", "/pet/338"],
             ["声望势力", "觅宝会", "/reputation/"],
-            ["伙伴", "康宴别", "/partner/1"],
+            ["侠客", "康宴别", "/pvx/partner/1"],
             ["书籍篇章", "初日", "/book/48_3"],
-            ["任务章节", "风起稻香", "/questsection/1"],
+            ["任务章节", "风起稻香", "/pvx/questsection/1"],
         ],
     },
     {

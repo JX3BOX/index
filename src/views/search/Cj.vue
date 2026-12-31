@@ -17,7 +17,7 @@
 <script>
 import { getCj } from "@/service/search";
 import { ArrowDown } from "@element-plus/icons-vue";
-import { __Root, __ossMirror, __iconPath, __ossRoot } from "@jx3box/jx3box-common/data/jx3box";
+import { __ossMirror, __iconPath, __ossRoot } from "@jx3box/jx3box-common/data/jx3box";
 export default {
 	name: "Cj",
 	props: [],
@@ -68,7 +68,7 @@ export default {
 			return __iconPath + "icon/" + id + ".png";
 		},
 		url: function (id) {
-			return __Root + "cj/#/view/" + id;
+			return this.$store.getters.siteRoot + "cj/#/view/" + id;
 		},
 	},
 	watch: {

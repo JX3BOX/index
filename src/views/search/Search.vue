@@ -158,7 +158,8 @@ export default {
             this.focus();
         },
         tabUrl(type) {
-            return searchUrl(location.href, { ...this.query, q: this.input.trim(), type, scope: "" });
+            const query = { ...this.query, q: this.input.trim(), type, scope: "" };
+            return searchUrl(location.href, query, this.$store.state.client);
         },
         switchTab(type) {
             this.input = this.input.trim();

@@ -102,7 +102,7 @@ export default {
             if (this.hasMore) this.limit += PAGE_SIZE;
         },
         itemUrl(item) {
-            return searchUrl(location.href, { ...item, mock: false });
+            return searchUrl(location.href, { ...item, mock: false }, this.$store.state.client);
         },
     },
 };

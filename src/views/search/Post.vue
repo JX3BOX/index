@@ -15,7 +15,7 @@
                     ><el-icon v-if="!classic"><Calendar /></el-icon>{{ date }}</time
                 >
                 <span v-if="client || category" class="u-classification">
-                    <span v-if="client" class="u-client" :class="classic ? '' : ['i-client', `i-client-${item.client}`]">{{ client }}</span>
+                    <span v-if="client" class="u-client i-client" :class="`i-client-${item.client}`">{{ client }}</span>
                     <span v-if="category" class="u-category">{{ category }}</span>
                 </span>
             </div>
@@ -38,6 +38,7 @@
 import { User, Calendar } from "@element-plus/icons-vue";
 import { getThumbnail, resolveImagePath } from "@jx3box/jx3box-common/js/utils";
 import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
+import { getClientRoot } from "@/utils/game-client";
 import typeName from "@/assets/data/type.json";
 import categories from "@/assets/data/search-category.json";
 import Highlight from "./Highlight.vue";
@@ -57,6 +58,7 @@ export default {
     components: { Highlight, User, Calendar },
     props: {
         classic: Boolean,
+        showClient: { type: Boolean, default: true },
         item: { type: Object, required: true },
         keyword: { type: String, required: true },
     },
@@ -79,7 +81,7 @@ export default {
             return this.item.updated_at?.slice(0, 10);
         },
         client() {
-            return jx3box.__clients[this.item.client];
+            return this.showClient ? jx3box.__clients[this.item.client] : "";
         },
         title() {
             return plainText(this.item.title) || this.excerpt || this.source;
@@ -93,7 +95,7 @@ export default {
             return this.excerpt === this.title ? "" : this.excerpt;
         },
         url() {
-            const root = this.item.client === "origin" ? jx3box.__OriginRoot : jx3box.__Root;
+            const root = getClientRoot(this.item.client, this.$store.state.client);
             return root + (this.item.link || "").replace(/^\/+/, "");
         },
         cover() {

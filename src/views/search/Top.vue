@@ -21,12 +21,12 @@
 </template>
 
 <script>
-import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
-
 export default {
     name: "SearchLogo",
-    data() {
-        return { homepage: jx3box.__Root };
+    computed: {
+        homepage() {
+            return this.$store.getters.siteRoot;
+        },
     },
 };
 </script>

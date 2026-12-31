@@ -26,8 +26,9 @@
         text-decoration: none;
     }
     mark {
-        background: none;
-        color: @v4primary;
+        background: #f575b5;
+        color: #fff;
+        border-radius: 3px;
     }
     h1,
     h2,
@@ -74,6 +75,17 @@
     width: 100%;
     max-width: 828px;
     margin: 0 auto;
+}
+.m-search-stars {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 2;
+    i {
+        position: absolute;
+        clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+    }
 }
 .m-search-logo {
     display: inline-flex;

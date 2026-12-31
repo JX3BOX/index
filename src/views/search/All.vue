@@ -66,7 +66,9 @@
         <ResultList :request="request || (classic ? getClassic : getWorks)" :params="params" @loaded="onLoaded">
             <template #default="{ items }">
                 <template v-for="item in items" :key="item.mix_id">
-                    <slot :item="item"><Post :item="item" :keyword="keyword" :classic="classic && !fallback" /></slot>
+                    <slot :item="item">
+                        <Post :item="item" :keyword="keyword" :classic="classic && !fallback" :show-client="!classic" />
+                    </slot>
                 </template>
             </template>
             <template #empty>
@@ -88,7 +90,7 @@ import { getClassic, getWorks } from "@/service/search";
 import Post from "./Post.vue";
 import ResultList from "./ResultList.vue";
 
-const fields = { name: "来源", client: "客户端", author: "作者", category: "分类" };
+const commonFields = { author: "作者", category: "分类" };
 const emptyFilters = () => ({ name: [], client: [], author: [], category: [], days: 0 });
 
 export default {
@@ -121,22 +123,25 @@ export default {
         };
     },
     computed: {
+        fields() {
+            return this.classic ? { name: "来源", ...commonFields } : { client: "客户端", ...commonFields };
+        },
         params() {
             const params = { q: this.keyword };
-            if (!this.classic) params.scope = this.scope;
-            for (const key of Object.keys(fields)) {
+            if (this.classic) params.client = this.$store.state.client;
+            else params.scope = this.scope;
+            for (const key of Object.keys(this.fields)) {
                 if (this.filters[key].length) params["filter_" + key] = this.filters[key].join(",");
             }
             if (this.filters.days) params.filter_start_time = Math.floor(Date.now() / 1000) - this.filters.days * 86400;
             return params;
         },
         filterCount() {
-            return Object.keys(fields).reduce((n, key) => n + this.filters[key].length, this.filters.days ? 1 : 0);
+            return Object.keys(this.fields).reduce((n, key) => n + this.filters[key].length, this.filters.days ? 1 : 0);
         },
         groups() {
             const labels = { name: typeName, client: jx3box.__clients, category: categories };
-            return Object.entries(fields)
-                .filter(([key]) => this.classic || key !== "name")
+            return Object.entries(this.fields)
                 .map(([key, label]) => {
                     const options = Object.entries(this.distribution[key] || {})
                         .filter(([value]) => value.trim())

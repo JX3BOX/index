@@ -6,7 +6,7 @@ const { runInThisContext } = require("node:vm");
 const { transformSync } = require("@babel/core");
 const { parse } = require("vue/compiler-sfc");
 
-function loadSource(file, imports = {}) {
+function loadSource(file, imports = {}, nodeEnv = process.env.NODE_ENV) {
     const source = readFileSync(join(__dirname, "../src", file), "utf8");
     const script = file.endsWith(".vue") ? parse(source).descriptor.script.content : source;
     const { code } = transformSync(script, {
@@ -15,10 +15,11 @@ function loadSource(file, imports = {}) {
         plugins: [require("@babel/plugin-transform-modules-commonjs")],
     });
     const exports = {};
-    runInThisContext(`(function(require, exports, localStorage) { ${code}\n })`)(
+    runInThisContext(`(function(require, exports, localStorage, process) { ${code}\n })`)(
         (id) => imports[id],
         exports,
-        imports.localStorage
+        imports.localStorage,
+        { env: { NODE_ENV: nodeEnv } }
     );
     return exports;
 }
@@ -44,14 +45,448 @@ test("默认全部，兼容作品和用户旧链接，跨类型时丢弃不适�
     assert.equal(readSearch("?type=constructor").type, "all");
 });
 
-test("切换版本可覆盖缘起域名默认值，保留站内参数和关键词特殊字符", () => {
+test("游戏页跟随公共头，保留站内参数和关键词特殊字符", () => {
     const href = "https://origin.jx3box.com/search/?from=top&type=game&q=旧词";
     const query = { q: "奇遇 + & #", type: "game", scope: "equip", client: "std" };
-    const next = new URL(searchUrl(href, query));
+    const next = new URL(searchUrl(href, query, "origin"));
     assert.equal(next.searchParams.get("from"), "top");
-    assert.deepEqual(readSearch(next.search, "origin"), query);
+    assert.equal(next.searchParams.get("scope"), "item");
+    assert.equal(readSearch("?type=game&scope=equip").scope, "item");
+    assert.deepEqual(readSearch(next.search, "origin"), { ...query, scope: "item", client: "origin" });
     const home = new URL(searchUrl(next, readSearch("")));
     for (const key of ["q", "scope", "type"]) assert.equal(home.searchParams.has(key), false);
+});
+
+test("生产环境以站点域名为准，局域网开发服务接受公共头的客户端参数", () => {
+    const prod = loadSource("utils/game-client.js", {}, "production");
+    const dev = loadSource("utils/game-client.js", {}, "development");
+    const page = (hostname, client) => ({ location: { hostname, search: "?client=" + client } });
+    assert.equal(prod.resolveGameClient(page("www.jx3box.com", "origin")), "std");
+    assert.equal(prod.resolveGameClient(page("origin.jx3box.com", "std")), "origin");
+    assert.equal(dev.resolveGameClient(page("192.168.1.23", "origin")), "origin");
+    assert.equal(dev.resolveGameClient(page("192.168.1.23", "std")), "std");
+    assert.equal(dev.resolveGameClient(page("localhost", "origin")), "origin");
+    assert.equal(prod.resolveGameClient(page("www.jx3box.com", "wujie")), "std");
+    assert.equal(dev.resolveGameClient(page("localhost", "all")), "std");
+    assert.equal(prod.isClientPreview(page("www.jx3box.com", "origin")), false);
+    assert.equal(dev.isClientPreview(page("192.168.1.23", "origin")), true);
+});
+
+test("各页使用站点客户端，历史记录中的客户端不能覆盖公共头", () => {
+    for (const type of ["game", "classic", "all", "box", "post", "wiki", "google"]) {
+        for (const site of ["std", "origin"]) {
+            const other = site === "std" ? "origin" : "std";
+            const href = "http://localhost/search/?type=game&client=" + other;
+            const item = { type, q: "奇遇", client: other, scope: "" };
+            const next = new URL(searchUrl(href, item, site));
+            assert.equal(next.searchParams.get("client"), site);
+            assert.deepEqual(readSearch(next.search, site), { ...item, client: site });
+            assert.equal(readSearch(`?type=${type}&client=${other}`, site).client, site);
+        }
+    }
+});
+
+test("游戏旧链接和历史记录不能覆盖公共头，刷新后保留站点版本与分类", () => {
+    const dev = loadSource("utils/game-client.js", {}, "development");
+    for (const site of ["std", "origin"]) {
+        const other = site === "std" ? "origin" : "std";
+        const query = { q: "奇遇", type: "game", client: other, scope: "item" };
+        const legacy = "http://192.168.1.2/search/?type=game&client=" + site + "&game_client=" + other;
+        assert.equal(readSearch(new URL(legacy).search, site).client, site);
+        const url = new URL(searchUrl(legacy, query, site));
+        assert.equal(url.searchParams.has("game_client"), false);
+        const reloadedSite = dev.resolveGameClient({ location: url });
+        assert.equal(reloadedSite, site);
+        assert.deepEqual(readSearch(url.search, reloadedSite), { ...query, client: site });
+        const box = new URL(searchUrl(url, { ...query, type: "box", scope: "" }, site));
+        assert.equal(box.searchParams.has("game_client"), false);
+        assert.equal(readSearch(box.search, site).client, site);
+    }
+});
+
+test("切换客户端更新旧版查询，重置筛选后仍跟随站点，作品可独立筛选", () => {
+    const { reactive, computed } = require("vue");
+    const page = loadSource("views/search/All.vue", {
+        "@element-plus/icons-vue": {},
+        "@/service/search": {},
+    }).default;
+    const ctx = reactive({
+        ...page.data(),
+        classic: true,
+        keyword: "奇遇",
+        $store: { state: { client: "std" } },
+        get fields() {
+            return page.computed.fields.call(this);
+        },
+    });
+    const params = computed(() => page.computed.params.call(ctx));
+    ctx.filters.client = ["origin"];
+    assert.equal("client" in ctx.fields, false);
+    assert.equal(page.computed.filterCount.call(ctx), 0);
+    assert.deepEqual(params.value, { q: "奇遇", client: "std" });
+    ctx.$store.state.client = "origin";
+    ctx.filters.name = ["wiki"];
+    assert.deepEqual(params.value, { q: "奇遇", client: "origin", filter_name: "wiki" });
+    page.methods.reset.call(ctx);
+    assert.deepEqual(params.value, { q: "奇遇", client: "origin" });
+    ctx.classic = false;
+    ctx.scope = "topic";
+    ctx.filters.client = ["std"];
+    assert.deepEqual(params.value, { q: "奇遇", scope: "topic", filter_client: "std" });
+});
+
+test("全部查询当前客户端适用分类，短词跳过科举，独立奇遇保留分页", () => {
+    const game = loadSource("views/search/Game.vue", {
+        "./query": loadSource("views/search/query.js"),
+        "@/service/pvx-search": {},
+        "@/service/database-search": {},
+        "@element-plus/icons-vue": {},
+        "@jx3box/jx3box-common/js/utils": {},
+        "@/utils/common": {},
+        "@/service/search": {},
+    }).default;
+    const ctx = { kinds: game.computed.kinds.call({ client: "std" }), keyword: "阴阳", client: "origin", scope: "" };
+    assert.deepEqual(ctx.kinds.map((kind) => kind.label), ["全部", "外观", "奇遇", "宠物", "坐骑", "家具", "侠客", "声望", "剧情", "书籍", "科举", "成就", "物品", "任务", "Buff", "技能", "NPC", "交互物件", "地图", "表情"]);
+    assert.deepEqual(game.computed.groups.call(ctx).map((g) => g.value), ctx.kinds.slice(1).map((g) => g.value));
+    ctx.kinds = game.computed.kinds.call(ctx);
+    assert.equal(game.computed.groups.call(ctx).length, 18);
+    assert.equal(game.computed.groups.call({ ...ctx, keyword: "心" }).length, 17);
+    const url = new URL(searchUrl("http://localhost/search/", {
+        q: "阴阳", type: "game", scope: "adventure", client: "std",
+    }, ctx.client));
+    ctx.scope = readSearch(url.search, ctx.client).scope;
+    assert.deepEqual(game.computed.groups.call(ctx).map((g) => g.params), [
+        { kind: "adventure", keyword: "阴阳", client: "origin", per: 8 },
+    ]);
+});
+
+test("缘起隐藏剧情，旧链接和历史导航回退游戏全部", () => {
+    const { gameEntities } = loadSource("views/search/query.js");
+    const href = "http://localhost/search/?type=game&scope=questsection&client=std&q=稻香";
+    const query = readSearch(new URL(href).search, "std");
+    assert.equal(query.scope, "questsection");
+    assert.equal(readSearch(new URL(href).search, "origin").scope, "");
+    assert.equal(gameEntities("origin").some((kind) => kind.value === "questsection"), false);
+    assert.equal(new URL(searchUrl(href, query, "origin")).searchParams.has("scope"), false);
+    for (const { value } of gameEntities("std")) {
+        const next = searchUrl(href, { ...query, scope: value }, "std");
+        assert.equal(readSearch(new URL(next).search, "std").scope, value);
+    }
+});
+
+test("游戏独立栏目沿用各自参数，外观使用游标，缘起跳过剑侠录", async () => {
+    const calls = [];
+    const { searchPvx } = loadSource("service/pvx-search.js", {
+        "@jx3box/jx3box-common/js/api": {
+            $node: () => ({
+                get(url, { params }) {
+                    calls.push({ url, ...params });
+                    return { data: { list: [], data: url.includes("exterior") ? { list: [], nextCursor: 12 } : [] } };
+                },
+            }),
+        },
+    });
+    const options = { keyword: "风", client: "origin", per: 10 };
+    for (const kind of ["pet", "horse", "furniture", "partner", "book", "questsection"]) {
+        await searchPvx({ ...options, kind }, 2);
+    }
+    const result = await searchPvx({ ...options, kind: "exterior", cursor: 42 }, 2);
+    assert.equal(result.nextCursor, 12);
+    const base = { client: "origin", page: 2, per: 10 };
+    assert.deepEqual(calls, [
+        { url: "/pets", ...base, Name: "风" },
+        { url: "/horses", ...base, keyword: "风" },
+        { url: "/house/furniture", ...base, name: "风" },
+        { url: "/v2/partner/list", client: "origin", keyword: "风" },
+        { url: "/books", ...base, keyword: "风" },
+        { url: "/api/node/v2/exterior/list", keyword: "风", limit: 10, cursor: 42 },
+    ]);
+});
+
+test("声望忽略隐藏项，剧情按资料片和章名过滤并跳转首节，重复查询复用目录", async () => {
+    const calls = [];
+    const fixtures = {
+        "/reputation/menus": { dlc: [{ nDlcID: 1, total: 2 }] },
+        "/reputations": { list: [{ nDlcID: 1, szName: "觅宝会" }, { nDlcID: 1, szName: "觅宝", bHide: true }] },
+        "/v2/questsection/menu": { data: [{ szTitle: "风起稻香", Chapters: [
+            { szTitle: "初遇", Sections: [{ nSectionID: 15, szTitle: "初遇稻香" }, { nSectionID: 16, szTitle: "危机乍起" }] },
+        ] }] },
+    };
+    const { searchPvx } = loadSource("service/pvx-search.js", {
+        "@jx3box/jx3box-common/js/api": { $node: () => ({ get(url) {
+            calls.push(url);
+            return { data: fixtures[url] };
+        } }) },
+    });
+    const find = (kind, keyword) => searchPvx({ kind, keyword, client: "std", per: 10 }, 1);
+    assert.equal((await find("reputation", "觅宝")).total, 1);
+    assert.equal((await find("reputation", "不存在")).total, 0);
+    assert.equal((await find("questsection", "稻香")).list[0].nSectionID, 15);
+    assert.equal((await find("questsection", "初遇")).total, 1);
+    assert.deepEqual(calls, Object.keys(fixtures));
+});
+
+test("剑侠录按首节区分同名章节，小节直达且不重复生成父级", async () => {
+    const data = [{ szTitle: "风起稻香", Chapters: [
+        { szTitle: "习武入宗门", Sections: [{ nSectionID: 42, szTitle: "初入少林" }] },
+        { szTitle: "习武入宗门", Sections: [
+            { nSectionID: 68, szTitle: "初入天策" }, { nSectionID: 69, szTitle: "上陵围猎" },
+        ] },
+    ] }];
+    const { searchPvx } = loadSource("service/pvx-search.js", {
+        "@jx3box/jx3box-common/js/api": { $node: () => ({ get: () => ({ data: { data } }) }) },
+    });
+    const find = async (keyword) => (await searchPvx({ kind: "questsection", keyword, client: "std", per: 10 }, 1)).list;
+    assert.deepEqual((await find("习武入宗门")).map((item) => item.szTitle), ["初入少林", "初入天策"]);
+    assert.deepEqual((await find("入")).map((item) => item.nSectionID), [42, 68]);
+    const [item] = await find("围猎");
+    const { result } = loadSource("views/search/PvxResult.vue").default.computed;
+    const row = result.call({ kind: "questsection", item });
+    assert.equal(row.title, "上陵围猎");
+    assert.equal(row.desc, "风起稻香 · 习武入宗门 · 初入天策");
+    assert.equal(row.path, "pvx/questsection/69");
+});
+
+test("外观加载更多沿用上页游标，重新搜索清除游标", async () => {
+    const list = loadSource("views/search/ResultList.vue").default;
+    const calls = [];
+    const ctx = {
+        ...list.data(),
+        params: { keyword: "花" },
+        $emit() {},
+        request(params, page) {
+            calls.push(params);
+            return { list: [page], per: 1, total: 2, nextCursor: page === 1 ? 99 : null };
+        },
+    };
+    await list.methods.load.call(ctx, 1);
+    await list.methods.load.call(ctx, 2, true);
+    assert.deepEqual(ctx.items, [1, 2]);
+    assert.equal(ctx.nextCursor, null);
+    ctx.params = { keyword: "月" };
+    await list.methods.load.call(ctx, 1);
+    assert.deepEqual(calls, [{ keyword: "花" }, { keyword: "花", cursor: 99 }, { keyword: "月" }]);
+});
+
+test("侠客以 dwID 跳转当前版本的 PVX 详情页", () => {
+    const { result, href } = loadSource("views/search/PvxResult.vue", {
+        "@/utils/game-client": loadSource("utils/game-client.js", {
+            "@jx3box/jx3box-common/data/jx3box.json": require("@jx3box/jx3box-common/data/jx3box.json"),
+        }),
+    }).default.computed;
+    for (const [dwID, szName] of [[1, "康宴别"], [2, "唐小珂"]]) {
+        const item = { dwID, szName, id: 99 };
+        const row = result.call({ kind: "partner", item });
+        for (const [client, host] of [["std", "www"], ["origin", "origin"]]) {
+            assert.equal(href.call({ result: row, client }), "https://" + host + ".jx3box.com/pvx/partner/" + dwID);
+        }
+    }
+});
+
+test("科举两端共用 NEXT 题库，按选项索引显示答案，翻页不重复请求", async () => {
+    const calls = [];
+    const { searchPvx } = loadSource("service/pvx-search.js", {
+        "@jx3box/jx3box-common/js/api": {
+            $next: () => ({
+                get(url, { params }) {
+                    calls.push({ url, ...params });
+                    const data = params.key === "空题" ? null : [
+                        { id: 0, title: "李白甲", options: '["甲","乙"]', answer: "[0]" },
+                        { id: 0, title: "李白乙", options: ["甲", "乙", "丙"], answer: [0, 2] },
+                        { id: 0, title: "李白丙", options: "invalid", answer: null },
+                    ];
+                    return { data: { code: 0, data } };
+                },
+            }),
+        },
+    });
+    const find = (keyword, page, client = "std") => searchPvx({ kind: "keju", keyword, client, per: 1 }, page);
+    assert.equal((await find("李", 1)).total, 0);
+    const first = await find("李白", 1);
+    const second = await find("李白", 2, "origin");
+    assert.equal(first.total, 3);
+    assert.notEqual(first.list[0].questionKey, second.list[0].questionKey);
+    assert.equal(first.list[0].answer, "甲");
+    assert.equal(second.list[0].answer, "甲、丙");
+    assert.equal((await find("李白", 3)).list[0].answer, "-");
+    assert.equal((await find("空题", 1)).total, 0);
+    assert.deepEqual(calls, [
+        { url: "/api/game/exam/search", key: "李白" },
+        { url: "/api/game/exam/search", key: "空题" },
+    ]);
+});
+
+test("百科独立查询使用公共头版本，物品与全部预览均包含装备，任务读取 byKeyword", async () => {
+    const calls = [];
+    const api = loadSource("service/search.js", {
+        "@jx3box/jx3box-common/js/api": {
+            $node: () => ({
+                get(url, { params }) {
+                    calls.push({ url, ...params });
+                    return { data: { data: { achievements: [{ ID: 4 }], data: [{ idKey: 88 }], total: 3, per_page: 1 } } };
+                },
+                post(url, body, { params }) {
+                    calls.push({ url, body, ...params });
+                    const list = params.page === 1 ? { byKeyword: [{ id: 806 }] } : {};
+                    return { data: { list, total: params.page === 1 ? 1 : 0, per: 10 } };
+                },
+            }),
+        },
+    });
+    const base = { keyword: "稻香", client: "origin", per: 1 };
+    const get = (kind, page = 1, extra = {}) => api.getGameResults({ ...base, kind, ...extra }, page);
+    assert.deepEqual((await get("achievement")).list, [{ ID: 4 }]);
+    assert.deepEqual(calls[0], { url: "/api/node/achievement/search", ...base, page: 1 });
+    assert.equal((await get("item")).nextCursor, 88);
+    assert.equal("is_equip" in calls[1], false);
+    await get("item", 2, { cursor: 88 });
+    assert.equal(calls[2].last_id_key, 88);
+    await get("item", 1, { preview: true });
+    assert.equal("is_equip" in calls[3], false);
+    assert.match(calls[3].fields, /IsEquip/);
+    assert.deepEqual((await get("quest")).list, [{ id: 806 }]);
+    assert.deepEqual(calls[4], { url: "/quests", ...base, page: 1, body: { filter: null } });
+    assert.deepEqual((await get("quest", 2)).list, []);
+});
+
+test("百科描述命中优先展示，缘起任务目标保留格式标签内的文字", () => {
+    const { description } = loadSource("views/search/WikiResult.vue", {
+        "@jx3box/jx3box-common/js/utils": { extractTextContent: () => [] },
+    }).default.computed;
+    const item = { ShortDesc: "达成条件", Desc: "在稻香村完成任务", GetType: "活动" };
+    for (const kind of ["achievement", "item"]) {
+        assert.match(description.call({ item, kind, keyword: "稻香" }), /稻香/);
+    }
+    const quest = { id: 806, name: "护稻香大海居先", target: "找到<F173 刘大海><F174 。>" };
+    assert.equal(description.call({ item: quest, kind: "quest", keyword: "稻香" }), "找到刘大海。");
+});
+
+test("家具图片保留资源中间扩展名，缘起可回退正式服同图及默认图", () => {
+    const { images } = loadSource("views/search/PvxResult.vue", {
+        "@jx3box/jx3box-common/data/jx3box.json": { __imgPath: "https://img.jx3box.com/" },
+    }).default.computed;
+    const item = { Path: "ui\\Image\\Homeland\\Data\\丹心引路.prefab.tga" };
+    const urls = images.call({ item, kind: "furniture", client: "origin" });
+    assert.deepEqual(urls, ["origin/data/丹心引路.prefab.png", "std/data/丹心引路.prefab.png", "std/default/default.png"]
+        .map((path) => "https://img.jx3box.com/homeland/homeland/" + path));
+    assert.deepEqual(images.call({ item: {}, kind: "furniture", client: "std" }), [urls[2]]);
+});
+
+test("地图库按地图名和完整 ID 搜索，共用目录并按页返回", async () => {
+    let calls = 0;
+    const { searchPvx } = loadSource("service/pvx-search.js", {
+        "@jx3box/jx3box-common/js/api": { $node: () => ({
+            get(path, { params }) {
+                calls++;
+                assert.equal(path, "/map");
+                assert.equal(params["field-no-null-only"], "Tip");
+                return { data: { data: { list: [{ ID: 653, MapName: "稻香村" }, { ID: 1, MapName: "稻香村·前尘" }] } } };
+            },
+        }) },
+    });
+    const find = (keyword, page = 1) => searchPvx({ kind: "map", keyword, client: "std", per: 1 }, page);
+    assert.equal((await find("稻香村")).total, 2);
+    assert.equal((await find("稻香村")).list[0].ID, 653);
+    assert.equal((await find("稻香村", 2)).list[0].ID, 1);
+    assert.equal((await find("653")).list[0].MapName, "稻香村");
+    assert.equal((await find("65")).total, 0);
+    assert.equal(calls, 1);
+});
+
+test("表情按组名或单个名称命中，单组只出一行，排除外部文件", async () => {
+    const { searchPvx } = loadSource("service/pvx-search.js", {
+        axios: { get: async () => ({ data: [{ group_name: "萌鸡", group_id: 1, items: [
+            { key: "#b可怜", filename: "1.gif" },
+            { key: "#b害羞", filename: "2.gif" },
+            { key: "#害羞", filename: "3.gif" },
+            { key: "不可用", filename: "https://example.com/4.gif" },
+        ] }] }) },
+        "@jx3box/jx3box-common/data/jx3box.json": { __dataPath: "/" },
+    });
+    const find = (keyword) => searchPvx({ kind: "emotion", keyword, per: 10 }, 1);
+    assert.equal((await find("萌鸡")).list[0].count, 3);
+    const hits = await find("害羞");
+    assert.equal(hits.total, 1);
+    assert.equal(hits.list[0].previews[0].filename, "2.gif");
+    assert.equal((await find("不可用")).total, 0);
+});
+
+test("数据库文字走 keyword、数字走 id，复用名单并按版本查询", async () => {
+    let menus = 0;
+    const calls = [];
+    const { searchDatabase } = loadSource("service/database-search.js", {
+        "@jx3box/jx3box-common/js/api": {
+            $cms: () => ({ get: async () => {
+                menus++;
+                return { data: { data: [{ name: "database_blacklist_buff", html: "20043" }] } };
+            } }),
+            $node: () => ({ get: async (url, { params }) => {
+                calls.push({ url, ...params });
+                return { data: { data: { list: [{ BuffID: 20043 }, { BuffID: 666 }], total: 2, per: 10 } } };
+            } }),
+        },
+    });
+    const find = (kind, keyword, client) => searchDatabase({ kind, keyword, client, per: 10 }, 2);
+    const result = await find("buff", " 666 ", "std");
+    assert.deepEqual(result.list, [{ BuffID: 666 }]);
+    await find("npc", "李白", "origin");
+    assert.equal(menus, 1);
+    const base = { strict: false, per: 10, page: 2, include: "parse" };
+    assert.deepEqual(calls, [
+        { url: "/resource/std/buff/list", ...base, id: "666" },
+        { url: "/resource/origin/npc/list", ...base, keyword: "李白" },
+    ]);
+});
+
+test("数据库直达保留零级、技能端别与客户端，NPC 优先使用原图", () => {
+    const { computed } = loadSource("views/search/DatabaseResult.vue", {
+        "@jx3box/jx3box-common/js/utils": { iconLink: (id) => "https://icon.jx3box.com/icon/" + id + ".png" },
+        "@/utils/game-client": { getClientRoot: (client) => "https://" + client + ".jx3box.com/" },
+    }).default;
+    const ctx = { client: "origin", item: { SkillID: 180, Level: 0, is_mobile: 0 }, entity: { value: "skill", idField: "SkillID" } };
+    ctx.mobile = computed.mobile.call(ctx);
+    ctx.id = computed.id.call(ctx);
+    const url = new URL(computed.href.call(ctx));
+    assert.equal(url.host, "origin.jx3box.com");
+    assert.deepEqual(Object.fromEntries(url.searchParams), { type: "skill", client: "origin", query: "180", level: "0", is_mobile: "0" });
+    ctx.item.is_mobile = 1;
+    assert.equal(computed.mobile.call(ctx), 1);
+    const npc = { item: { IconID: 243 }, entity: { value: "npc" } };
+    const fallback = "https://icon.jx3box.com/icon/109.png";
+    assert.deepEqual(computed.images.call(npc), ["https://icon.jx3box.com/icon/243.png", fallback]);
+    npc.item.IconID = null;
+    assert.deepEqual(computed.images.call(npc), [fallback]);
+    assert.deepEqual(computed.images.call({ item: {}, entity: { value: "doodad" } }), ["https://icon.jx3box.com/icon/10909.png"]);
+    npc.item.IconID = 109;
+    assert.deepEqual(computed.images.call(npc), [fallback]);
+});
+
+test("数据库命中别名、备注、描述或地图时保留命中片段", () => {
+    const { summary } = loadSource("views/search/DatabaseResult.vue", {
+        "@jx3box/jx3box-common/js/utils": {},
+    }).default.computed;
+    for (const field of ["SkillName", "BuffName", "Title", "Desc", "Remark", "MapName"]) {
+        const item = { [field]: "包含关键字", Name: "名称", parse: { desc: "不相关" } };
+        assert.equal(summary.call({ item, title: item.Name, keyword: "关键字" }), "包含关键字");
+    }
+});
+
+test("奇遇按名称和公共头版本请求栏目接口，沿用顶层分页与空列表", async () => {
+    const calls = [];
+    const data = { list: [], page: 2, per: 10, total: 0, pages: 0 };
+    const api = loadSource("service/search.js", {
+        "@jx3box/jx3box-common/js/api": {
+            $node: () => ({
+                get(url, { params }) {
+                    calls.push({ url, ...params });
+                    return { data };
+                },
+            }),
+        },
+    });
+    const result = await api.getGameResults({ kind: "adventure", keyword: "风", client: "origin", per: 10 }, 2);
+    assert.deepEqual(calls, [{ url: "/serendipities", name: "风", client: "origin", page: 2, per: 10 }]);
+    assert.deepEqual(result, data);
 });
 
 test("作品复用站内 UGC 来源，旧版直连 GS，用户以原关键词请求 CMS", async () => {
@@ -68,7 +503,8 @@ test("作品复用站内 UGC 来源，旧版直连 GS，用户以原关键词请
     const empty = await api.getWorks({ q: "奇遇" }, 1);
     assert.deepEqual(empty.list, []);
     await api.getWorks({ q: "奇遇", scope: "topic" }, 2);
-    await api.getClassic({ q: "奇遇", filter_client: "std" }, 3);
+    await api.getClassic({ q: "奇遇", client: "std" }, 3);
+    await api.getClassic({ q: "奇遇", client: "origin", filter_client: "std", filter_name: "wiki" }, 2);
     await api.searchUsers({ keyword: "008" }, 1);
     await api.searchUsers({ keyword: "浮烟说" }, 2);
     assert.deepEqual(calls, [
@@ -80,14 +516,28 @@ test("作品复用站内 UGC 来源，旧版直连 GS，用户以原关键词请
             pageIndex: 1,
         },
         { url: "/api/search", q: "奇遇", filter_name: "community_discussion_topic", pageIndex: 2 },
-        { url: "/api/search", q: "奇遇", filter_client: "std", pageIndex: 3 },
+        { url: "/api/search", q: "奇遇", filter_client: "std,wujie,all", pageIndex: 3 },
+        { url: "/api/search", q: "奇遇", filter_client: "origin,all", filter_name: "wiki", pageIndex: 2 },
         { url: "/api/cms/search/user", q: "008", page: 1 },
         { url: "/api/cms/search/user", q: "浮烟说", page: 2 },
     ]);
 });
 
+test("宠物优先展示真实命中的描述或线索，长文本只保留命中前六字", () => {
+    const { description } = loadSource("views/search/PvxResult.vue", {
+        "@jx3box/jx3box-common/js/utils": { extractTextContent: () => [] },
+    }).default.computed;
+    const item = { Name: "衔星梦驹", OutputDes: "获取线索：充值促销", Desc: "披着夜色，循着星光，一不小心就会消失" };
+    const summary = (keyword) => description.call({ kind: "pet", item, keyword });
+    assert.equal(summary("心"), item.Desc);
+    assert.equal(summary("充值"), item.OutputDes);
+    assert.equal(summary("衔星"), item.OutputDes);
+    const { parts } = loadSource("views/search/Highlight.vue", { "./sparkle": loadSource("views/search/sparkle.js") }).default.computed;
+    assert.deepEqual(parts.call({ text: summary("心"), keyword: "心", leadingChars: 6 }), ["…星光，一不小", "心", "就会消失"]);
+});
+
 test("关键词按字面高亮，长签名保留命中上下文", () => {
-    const { parts } = loadSource("views/search/Highlight.vue").default.computed;
+    const { parts } = loadSource("views/search/Highlight.vue", { "./sparkle": loadSource("views/search/sparkle.js") }).default.computed;
     const text = "剑网3😀群里联系 C++[A].";
     assert.deepEqual(parts.call({ text, keyword: "c++[a]", leadingChars: 6 }), ["…😀群里联系 ", "C++[A]", "."]);
     assert.deepEqual(parts.call({ text, keyword: "未命中", leadingChars: 6 }), [text]);
@@ -305,4 +755,69 @@ test("Mock 旧版覆盖所有原有来源，作品按组过滤并聚合百科修
         ["成就", "物品", "任务", "通识", "技能"]
     );
     assert.equal(new Set(guides[0].versions.map((v) => v.link)).size, 3);
+});
+
+test("游戏卡片长描述保留靠后的命中，不截断科举答案", () => {
+    const { snippet } = loadSource("views/search/GameCard.vue", {
+        "@element-plus/icons-vue": {},
+        "./query": { gameEntities: () => [] },
+    }).default.computed;
+    const ctx = { kind: "pet", description: "花".repeat(130) + "爱心" + "叶".repeat(100), keyword: "爱心" };
+    assert.match(snippet.call(ctx), /^…花{20}爱心叶+…$/);
+    assert.equal(snippet.call({ ...ctx, kind: "keju" }), ctx.description);
+});
+
+test("Buff 卡片按真实周期计算时长，保留零等级并忽略缺失时长", () => {
+    const { meta } = loadSource("views/search/DatabaseResult.vue").default.computed;
+    const ctx = { entity: { value: "buff" }, mobile: null, item: { Level: 0 } };
+    assert.deepEqual(meta.call(ctx).filter(Boolean), ["0 级"]);
+    ctx.item = { Level: 1, Count: 6, Interval: 48, MaxStackNum: 3 };
+    assert.deepEqual(meta.call(ctx).filter(Boolean), ["1 级", "持续 18 秒", "最多 3 层"]);
+});
+
+test("游戏预览同时发起各分类，慢请求和错误独立，取消后不再发布旧结果", async () => {
+    const { runPreview } = loadSource("views/search/gamePreview.js");
+    const started = [];
+    const rows = [];
+    let release;
+    const slow = new Promise((resolve) => { release = resolve; });
+    const groups = loadSource("views/search/query.js").gameEntities("std").map((kind, index) => ({
+        ...kind,
+        params: { keyword: "心" },
+        request({ signal }) {
+            started.push(signal);
+            if (!index) return slow;
+            if (index === 1) throw new Error("offline");
+            return { list: [], total: 0 };
+        },
+    }));
+    const cancel = runPreview(groups, (row) => rows.push(row));
+    assert.equal(started.length, groups.length);
+    await Promise.resolve();
+    assert.equal(rows.length, groups.length - 1);
+    assert.equal(rows.filter((row) => row.failed).length, 1);
+    cancel();
+    assert.ok(started.every((signal) => signal.aborted));
+    release({ list: [{ name: "心" }], total: 1 });
+    await Promise.resolve();
+    assert.equal(rows.length, groups.length - 1);
+});
+
+test("游戏预览只显示有内容的组，完全匹配优先且保持同级顺序", () => {
+    const { previewResult } = loadSource("views/search/gamePreview.js");
+    const group = { value: "exterior", params: { keyword: "心" } };
+    const list = ["甲心", "乙心", "丙心", "心"].map((name) => ({ name }));
+    const row = previewResult(group, { list, total: 4, nextCursor: "next" });
+    assert.deepEqual(row.items.map((x) => x.name), ["心", "甲心", "乙心"]);
+    assert.equal(row.total, null);
+    assert.equal(row.exact, true);
+    const game = loadSource("views/search/Game.vue", {
+        "./query": {}, "./gamePreview": {}, "@element-plus/icons-vue": {},
+        "@/service/search": {}, "@/service/pvx-search": {}, "@/service/database-search": {},
+    }).default;
+    const groups = ["a", "b", "c", "d", "e"].map((value) => ({ value }));
+    const a = { items: list, exact: false };
+    const b = { ...a };
+    const results = { b, e: row, a, c: { items: [] }, d: { failed: true } };
+    assert.deepEqual(game.computed.visible.call({ groups, results }), [row, a, b]);
 });

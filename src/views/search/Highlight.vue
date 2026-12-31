@@ -1,12 +1,15 @@
 <template>
     <template v-for="(part, index) in parts" :key="index">
-        <mark v-if="index % 2">{{ part }}</mark>
+        <mark v-if="index % 2" v-sparkle-hit="[keyword, text]">{{ part }}</mark>
         <template v-else>{{ part }}</template>
     </template>
 </template>
 
 <script>
+import { sparkleHit } from "./sparkle";
+
 export default {
+    directives: { sparkleHit },
     name: "SearchHighlight",
     props: {
         text: { type: String, default: "" },

@@ -3,13 +3,10 @@ import { resolveImagePath } from "@jx3box/jx3box-common/js/utils";
 import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
 import { loadBoxMenu } from "@jx3box/jx3box-ui/src/header/box-menu";
 import menu from "@jx3box/jx3box-ui/assets/data/box.json";
+import { getClientRoot } from "@/utils/game-client";
 import { getNamespace, searchUsers } from "./search";
 
 export const boxTypes = { namespace: "铭牌", author: "作者", team: "团队", app: "应用", race: "赛事" };
-
-function root(client) {
-    return client === "origin" ? jx3box.__OriginRoot : jx3box.__Root;
-}
 
 function pageOf(list) {
     return { list, total: list.length, per: list.length || 1 };
@@ -38,7 +35,7 @@ async function applications({ keyword, client }) {
         const title = item.label || item.name;
         const names = [title, item.abbr, item.uuid].filter(Boolean).map((s) => s.toLowerCase().replace(/\s/g, ""));
         if (!item.href || !title || !names.some((name) => name.includes(key))) continue;
-        const url = new URL(item.href, root(client));
+        const url = new URL(item.href, getClientRoot(client));
         if (!["https:", "http:"].includes(url.protocol)) continue;
         matches.push({
             title,
@@ -67,7 +64,7 @@ async function teams({ keyword, client }, page) {
             desc: [team.server, team.status === 1 && "已认证", Number(team.recruit) === 1 && "招募中"]
                 .filter(Boolean)
                 .join(" · "),
-            url: root(client) + "team/org/" + team.ID,
+            url: getClientRoot(client) + "team/org/" + team.ID,
         })),
     };
 }
@@ -87,7 +84,7 @@ async function races({ keyword, client }) {
         results.map((race) => ({
             title: race.name,
             desc: "秘境百强 · " + (race.status === 1 ? "进行中" : "历届赛事"),
-            url: root(client) + "rank/#/" + race.slug + "/rank",
+            url: getClientRoot(client) + "rank/#/" + race.slug + "/rank",
         }))
     );
 }

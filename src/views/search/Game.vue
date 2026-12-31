@@ -12,113 +12,123 @@
                     {{ kind.label }}
                 </button>
             </div>
-            <el-radio-group size="small" :model-value="client" aria-label="游戏版本" @change="$emit('client', $event)">
-                <el-radio-button value="std">旗舰</el-radio-button>
-                <el-radio-button value="origin">缘起</el-radio-button>
-            </el-radio-group>
         </div>
-        <section v-for="group in groups" :key="group.value" class="m-search-group">
-            <ResultList :request="getGameResults" :params="group.params" :preview="!scope">
-                <template #header="{ total }">
-                    <div v-if="!scope" class="m-search-group__title">
-                        <h2>{{ group.label }}</h2>
-                        <button v-if="total" type="button" @click="$emit('scope', group.value)">
-                            查看全部 {{ total.toLocaleString() }} 条 <el-icon><ArrowRight /></el-icon>
-                        </button>
-                    </div>
-                </template>
+        <section v-if="scope" :key="scope" class="m-search-group">
+            <ResultList :request="groups[0].request" :params="groups[0].params">
                 <template #default="{ items }">
-                    <a
-                        v-for="item in items"
-                        :key="item.id || item.ID"
-                        class="m-game-result"
-                        :href="getLink(group.value, item)"
-                        target="_blank"
-                        rel="noopener"
-                    >
-                        <img :src="iconLink(item.IconID, client)" alt="" class="u-icon" />
-                        <div class="u-info">
-                            <h3>
-                                <Highlight :text="item.Name" :keyword="keyword" />
-                                <span v-if="item.TypeLabel" class="u-category">{{ item.TypeLabel }}</span>
-                            </h3>
-                            <p><Highlight :text="getDescription(group.value, item)" :keyword="keyword" /></p>
-                        </div>
-                        <span class="u-id">ID {{ item.id || item.ID }}</span>
-                    </a>
+                    <GameRows :group="groups[0]" :items="items" :keyword="keyword" :client="client" />
                 </template>
-                <template #empty>没有找到相关{{ group.label }}</template>
+                <template #empty>
+                    <template v-if="scope === 'keju' && keyword.length < 2"
+                        >请输入至少两个字搜索科举题目</template
+                    >
+                    <template v-else>没有找到相关{{ groups[0].label }}</template>
+                </template>
             </ResultList>
         </section>
+        <template v-else>
+            <section v-for="group in visible" :key="group.value" class="m-search-group">
+                <div class="m-search-group__title">
+                    <h2>{{ group.label }}</h2>
+                    <button type="button" @click="$emit('scope', group.value)">
+                        查看全部<span v-if="group.total">{{ group.total.toLocaleString() }} 条</span>
+                        <el-icon><ArrowRight /></el-icon>
+                    </button>
+                </div>
+                <div class="m-search-results">
+                    <GameRows :group="group" :items="group.items" :keyword="keyword" :client="client" />
+                </div>
+            </section>
+            <div v-if="pending" class="m-search-message" role="status">正在搜索游戏资料…</div>
+            <div v-else-if="failed.length" class="m-search-message" role="alert">
+                {{ failed.map((group) => group.label).join("、") }}暂时不可用
+                <el-button link type="primary" @click="loadPreview(failed)">重试</el-button>
+            </div>
+            <div v-else-if="!visible.length" class="m-search-message" role="status">没有找到相关游戏资料</div>
+        </template>
     </section>
 </template>
 
 <script>
 import { ArrowRight } from "@element-plus/icons-vue";
-import { extractTextContent, iconLink } from "@jx3box/jx3box-common/js/utils";
-import { getPostLink } from "@/utils/common";
 import { getGameResults } from "@/service/search";
+import { searchDatabase } from "@/service/database-search";
+import { gameEntities } from "./query";
+import { searchPvx } from "@/service/pvx-search";
+import GameRows from "./GameRows.vue";
+import { runPreview } from "./gamePreview";
 import ResultList from "./ResultList.vue";
-import Highlight from "./Highlight.vue";
 
 export default {
     name: "GameSearch",
-    components: { ArrowRight, Highlight, ResultList },
+    components: { ArrowRight, GameRows, ResultList },
     props: {
         keyword: { type: String, required: true },
         scope: { type: String, required: true },
         client: { type: String, required: true },
     },
-    emits: ["scope", "client"],
+    emits: ["scope"],
     data() {
-        return {
-            kinds: [
-                { value: "", label: "全部" },
-                { value: "equip", label: "装备" },
-                { value: "item", label: "物品" },
-                { value: "achievement", label: "成就" },
-            ],
-        };
+        return { results: {}, cancelPreview: null };
     },
-    computed: {
-        groups() {
-            return this.kinds
-                .filter(({ value }) => value && (!this.scope || this.scope === value))
-                .map((kind) => ({
-                    ...kind,
-                    params: {
-                        kind: kind.value,
-                        keyword: this.keyword,
-                        client: this.client,
-                        per: this.scope ? 10 : 3,
-                    },
-                }));
+    watch: {
+        groups: {
+            immediate: true,
+            handler(groups) {
+                this.cancelPreview?.();
+                this.results = {};
+                if (!this.scope) this.loadPreview(groups);
+            },
         },
+    },
+    beforeUnmount() {
+        this.cancelPreview?.();
     },
     methods: {
-        getGameResults,
-        iconLink,
-        getLink(kind, item) {
-            return kind === "achievement"
-                ? getPostLink("achievement", item.ID, this.client)
-                : getPostLink("item", item.id, this.client);
+        loadPreview(groups) {
+            for (const group of groups) delete this.results[group.value];
+            this.cancelPreview = runPreview(groups, (row) => {
+                this.results[row.value] = row;
+            });
         },
-        getDescription(kind, item) {
-            if (kind === "achievement") {
-                return [item.Point && `${item.Point} 点`, item.ShortDesc].filter(Boolean).join(" · ");
-            }
-            const summary = [kind === "equip" && item.Level && `${item.Level} 品`, item.GetType]
-                .filter(Boolean)
-                .join(" · ");
-            // 物品接口还会匹配描述。截取命中处，避免只展示看似不相关的物品名。
-            const desc = item.Desc || "";
-            const parts = extractTextContent(desc);
-            const text = (parts.length ? parts.map((part) => part.text).join(" ") : desc)
-                .replace(/\\+n|\\+|<[^>]*>|\s+/g, " ")
-                .trim();
-            const index = text.toLowerCase().indexOf(this.keyword.toLowerCase());
-            if (index < 0) return summary || text;
-            return index > 8 ? "…" + text.slice(index - 8) : text;
+    },
+    computed: {
+        pending() {
+            return this.groups.some((group) => !this.results[group.value]);
+        },
+        failed() {
+            return this.groups.filter((group) => this.results[group.value]?.failed);
+        },
+        visible() {
+            return this.groups
+                .map((group) => this.results[group.value])
+                .filter((row) => row?.items?.length)
+                .sort((a, b) => Number(b.exact) - Number(a.exact));
+        },
+        kinds() {
+            return [{ value: "", label: "全部" }, ...gameEntities(this.client)];
+        },
+        groups() {
+            const kinds = this.scope
+                ? this.kinds.filter((kind) => kind.value === this.scope)
+                : this.kinds.filter(
+                      (kind) => kind.value && (kind.value !== "keju" || this.keyword.trim().length >= 2)
+                  );
+            return kinds.map((kind) => ({
+                ...kind,
+                request: kind.database
+                    ? searchDatabase
+                    : kind.wiki || kind.value === "adventure"
+                    ? getGameResults
+                    : searchPvx,
+                params: {
+                    kind: kind.value,
+                    ...(!this.scope && { preview: true }),
+                    keyword: this.keyword,
+                    client: this.client,
+                    per: kind.per || 10,
+                },
+            }));
         },
     },
 };
@@ -126,6 +136,32 @@ export default {
 
 <style lang="less">
 .m-search-game {
+    .m-search-toolbar {
+        container-type: inline-size;
+    }
+    .m-search-scopes {
+        display: grid;
+        width: 100%;
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+        button {
+            padding: 0 4px;
+        }
+    }
+    @container (max-width: 705px) {
+        .m-search-scopes {
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+        }
+    }
+    @container (max-width: 496px) {
+        .m-search-scopes {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+    }
+    @container (max-width: 278px) {
+        .m-search-scopes {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
     .m-search-group + .m-search-group {
         margin-top: 26px;
     }
@@ -134,7 +170,6 @@ export default {
         align-items: center;
         justify-content: space-between;
         padding: 12px 0;
-        border-bottom: 1px solid #e8ebf1;
         h2 {
             font-size: 17px;
             font-weight: 600;
@@ -150,49 +185,6 @@ export default {
             }
         }
     }
-    .m-game-result {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 13px 0;
-        border-bottom: 1px solid #eff1f5;
-        .u-icon {
-            width: 44px;
-            height: 44px;
-            border-radius: 8px;
-            background: #f4f5f8;
-        }
-        .u-info {
-            flex: 1;
-            min-width: 0;
-            h3 {
-                color: #202637;
-                font-size: 16px;
-                font-weight: 600;
-            }
-            .u-category {
-                display: inline-block;
-                font-size: 12px;
-                font-weight: 400;
-                color: #778196;
-                margin-left: 8px;
-            }
-            p {
-                color: #727c90;
-                font-size: 13px;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-        }
-        .u-id {
-            font-size: 12px;
-            color: #828b9e;
-        }
-        &:hover h3 {
-            color: @v4primary;
-        }
-    }
     .m-search-message {
         padding: 20px 0;
     }
@@ -200,11 +192,8 @@ export default {
         .m-search-scopes {
             gap: 2px;
             button {
-                padding: 0 8px;
+                padding: 0 2px;
             }
-        }
-        .el-radio-button__inner {
-            padding: 6px 7px;
         }
     }
 }

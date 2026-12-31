@@ -11,9 +11,9 @@
         </div>
         <template v-else>
             <slot :items="items" :total="total" />
-            <div v-if="!preview && pageTotal > per" class="m-search-pages">
+            <div v-if="!preview && (nextCursor === undefined ? pageTotal > per : nextCursor)" class="m-search-pages">
                 <el-button
-                    v-if="page * per < pageTotal"
+                    v-if="nextCursor === undefined ? page * per < pageTotal : nextCursor"
                     text
                     type="primary"
                     :loading="loading"
@@ -22,6 +22,7 @@
                     {{ error ? "加载失败，点击重试" : "加载更多" }}
                 </el-button>
                 <el-pagination
+                    v-if="nextCursor === undefined"
                     layout="prev, pager, next"
                     :pager-count="5"
                     :current-page="page"
@@ -44,7 +45,17 @@ export default {
     },
     emits: ["loaded"],
     data() {
-        return { items: [], total: 0, pageTotal: 0, per: 10, page: 1, loading: false, error: null, requestId: 0 };
+        return {
+            nextCursor: undefined,
+            items: [],
+            total: 0,
+            pageTotal: 0,
+            per: 10,
+            page: 1,
+            loading: false,
+            error: null,
+            requestId: 0,
+        };
     },
     watch: {
         params: {
@@ -65,7 +76,8 @@ export default {
             this.error = null;
             if (!append) this.items = [];
             try {
-                const result = await this.request(this.params, page);
+                const params = append && this.nextCursor ? { ...this.params, cursor: this.nextCursor } : this.params;
+                const result = await this.request(params, page);
                 if (id !== this.requestId) return;
                 if (
                     !Array.isArray(result?.list) ||
@@ -76,6 +88,7 @@ export default {
                 ) {
                     throw new Error("搜索结果格式错误");
                 }
+                this.nextCursor = result.nextCursor;
                 this.page = page;
                 this.items = append ? this.items.concat(result.list) : result.list;
                 this.total = result.total;

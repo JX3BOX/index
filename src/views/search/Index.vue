@@ -44,7 +44,8 @@
                 <h1 v-if="home"><Spark />侠士，今天想找什么？</h1>
                 <Search ref="search" :query="query" :home="home" @navigate="navigate" />
             </header>
-            <main v-if="!home" class="m-search-wrap">
+            <main v-if="!home" class="m-search-wrap" @pointerover="sparkleRow" @pointerout="leaveRow">
+                <div ref="stars" class="m-search-stars" aria-hidden="true"></div>
                 <Showcase v-if="mock" :query="query" @navigate="navigate" />
                 <template v-else>
                     <Namespace v-if="type !== 'box'" :key="q" :keyword="q" />
@@ -61,7 +62,7 @@
                     <BoxResults
                         v-else-if="type === 'box'"
                         :keyword="q"
-                        :client="client"
+                        :client="siteClient"
                         :scope="scope"
                         @scope="navigate({ scope: $event })"
                     />
@@ -69,9 +70,8 @@
                         v-else-if="type === 'game'"
                         :keyword="q"
                         :scope="scope"
-                        :client="client"
+                        :client="siteClient"
                         @scope="navigate({ scope: $event })"
-                        @client="navigate({ client: $event })"
                     />
                     <Wiki v-else-if="type === 'wiki'" />
                     <Google v-else-if="type === 'google'" />
@@ -98,6 +98,7 @@ import Game from "./Game.vue";
 import ContentResults from "./All.vue";
 import Wiki from "./Wiki.vue";
 import Google from "./Google.vue";
+import { leaveRow, sparkle } from "./sparkle";
 import { readSearch, searchUrl } from "./query";
 import { HISTORY_KEY, historyOwner, SearchHistory } from "./history";
 
@@ -128,7 +129,6 @@ export default {
     data() {
         return {
             scope: "",
-            client: "std",
             mobile: window.matchMedia(mobileQuery).matches,
             drawer: false,
             development: Boolean(Showcase),
@@ -139,8 +139,11 @@ export default {
     },
     computed: {
         ...mapState(["q", "type"]),
+        siteClient() {
+            return this.$store.state.client;
+        },
         query() {
-            return { q: this.q, type: this.type, scope: this.scope, client: this.client };
+            return { q: this.q, type: this.type, scope: this.scope, client: this.siteClient };
         },
         home() {
             return !this.q && !this.mock;
@@ -167,6 +170,10 @@ export default {
         window.removeEventListener("focus", this.refreshHistory);
     },
     methods: {
+        leaveRow,
+        sparkleRow(event) {
+            sparkle(event, this.$refs.stars);
+        },
         resize() {
             this.mobile = window.matchMedia(mobileQuery).matches;
             if (!this.mobile) this.drawer = false;
@@ -204,16 +211,23 @@ export default {
             window.scrollTo(0, 0);
         },
         syncLocation() {
-            const { q, type, scope, client } = readSearch(location.search, this.$store.state.client);
+            const { q, type, scope } = readSearch(location.search, this.siteClient);
+            const url = new URL(location.href);
+            const invalidGameScope = type === "game" && url.searchParams.has("scope") && scope !== url.searchParams.get("scope");
+            if (invalidGameScope || url.searchParams.has("game_client")) {
+                if (invalidGameScope && scope) url.searchParams.set("scope", scope);
+                else if (invalidGameScope) url.searchParams.delete("scope");
+                url.searchParams.delete("game_client");
+                window.history.replaceState(window.history.state, "", url);
+            }
             this.$store.commit("changeType", type);
             this.$store.commit("changeQuery", q);
             this.scope = scope;
-            this.client = client;
             this.mock = this.development && new URLSearchParams(location.search).get("mock") === "1";
             document.title = q ? `${q} - 魔盒搜索` : "搜索中心 - 剑网3魔盒";
         },
         navigate(change) {
-            const url = searchUrl(location.href, { ...this.query, ...change });
+            const url = searchUrl(location.href, { ...this.query, ...change }, this.siteClient);
             if (url !== location.href) {
                 window.history.pushState(null, "", url);
                 this.syncLocation();

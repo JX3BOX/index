@@ -19,7 +19,6 @@
 <script>
 import { ArrowRight } from "@element-plus/icons-vue";
 import { authorLink, showAvatar } from "@jx3box/jx3box-common/js/utils";
-import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
 import Highlight from "./Highlight.vue";
 
 export default {
@@ -32,7 +31,7 @@ export default {
             return this.keyword.replace(/^0+/, "") === String(id);
         },
         profileLink(id) {
-            return new URL(authorLink(id), jx3box.__Root).href;
+            return new URL(authorLink(id), this.$store.getters.siteRoot).href;
         },
     },
 };
