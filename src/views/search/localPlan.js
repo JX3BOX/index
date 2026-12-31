@@ -39,10 +39,13 @@ export function summaryChoices(cards, author) {
         .slice(0, 3);
 }
 
-export function composeSummary(choices, selection, author, type) {
+export function composeSummary(choices, selection, author, type, total) {
     const chosen = choices.find((item) => item.index === Number(selection));
     const list = author ? choices : [chosen || choices[0]];
     const text = list.map((item) => item.text + " [" + item.index + "]").join("、");
-    const prefix = type === "回帖" ? "查到" + author + "在以下主题中的回帖" : "查到" + author + "的相关作品有";
+    let prefix = type === "回帖" ? "查到" + author + "在以下主题中的回帖" : "查到" + author + "的相关作品有";
+    if (type === "论坛" && Number.isInteger(total)) {
+        prefix = `共查到${author}的 ${total} 条论坛记录（含主题和回帖），其中包括`;
+    }
     return (author ? prefix : "") + text.replace(/([。！？]) (\[\d\])$/, " $2") + "。";
 }

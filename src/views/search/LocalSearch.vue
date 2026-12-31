@@ -94,28 +94,16 @@ export default {
     async mounted() {
         const { signal } = this.controller;
         const q = this.keyword.trim();
-        const selection = q.length <= 128 ? getSearchPlan(q, this.client, signal).catch(() => null) : null;
         try {
-            await preloadGameNames();
+            const selection = q.length <= 128 ? await getSearchPlan(q, this.client, signal).catch(() => null) : null;
             signal.throwIfAborted();
-            const facts = analyze(q, this.client);
-            const initial = planSearch(facts);
-            // 明确的检索立即发出。模糊问题给工具选择短暂优先期，超时先展示关键词结果。
-            const preferred = selection && !facts.author && !facts.fixed
-                ? await Promise.race([selection, new Promise((resolve) => setTimeout(resolve, 1200))])
-                : null;
-            signal.throwIfAborted();
-            const first = toolPlan(facts, preferred) || initial;
-            await this.search(first).catch((error) => {
-                if (!selection || preferred || signal.aborted) throw error;
-                this.emptyMessage = "检索暂时不可用，请稍后重试。";
-                this.loading = false;
-            });
-            const next = toolPlan(facts, await selection);
-            signal.throwIfAborted();
-            if (next && (next.type !== first.type || next.keyword !== first.keyword || next.author !== first.author)) {
-                await this.search(next);
+            let plan = toolPlan(q, this.client, selection);
+            if (!plan) {
+                await preloadGameNames();
+                signal.throwIfAborted();
+                plan = planSearch(analyze(q, this.client));
             }
+            await this.search(plan);
         } catch {
             if (!signal.aborted && !this.cards.length) this.emptyMessage = "检索暂时不可用，请稍后重试。";
         } finally {
@@ -127,7 +115,6 @@ export default {
             const { signal } = this.controller;
             const result = await retrieve(plan, signal);
             signal.throwIfAborted();
-            if (!result.cards.length && this.cards.length) return false;
             this.cards = result.cards;
             this.failed = !!result.failed;
             this.partial = !!result.partial;
@@ -142,7 +129,8 @@ export default {
                 .filter(Boolean)
                 .join(" · ");
             if (this.cards.length) {
-                this.summary = composeSummary(summaryChoices(this.cards, plan.author), "", plan.author, plan.type);
+                const total = keyword === plan.author ? result.total : undefined;
+                this.summary = composeSummary(summaryChoices(this.cards, plan.author), "", plan.author, plan.type, total);
             } else if (this.failed) {
                 this.emptyMessage = "部分来源暂时无法访问，未找到可展示的结果。";
             } else if (result.missing === "author") {
@@ -156,7 +144,6 @@ export default {
             } else {
                 this.emptyMessage = "没有找到匹配的资料，试试更短的关键词。";
             }
-            return true;
         },
     },
 };

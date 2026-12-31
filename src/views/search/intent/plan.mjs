@@ -62,7 +62,7 @@ function splitAuthor(text) {
     if (named && edge(text.replace(named[0], "")))
         return { author: named[1], body: stripRequest(text.replace(named[0], "")) };
     const by = text.match(
-        /^(.{1,24}?)(?:以前|之前|最近|都)?(回复|回|写|发布|发表|编辑|分享|创作|发)(?:过|了|的|一下)(?:的)?(?:哪些|什么|那篇|那条)?(?:有关|关于)?(.*)$/
+        /^(.{1,24}?)(?:以前|之前|最近|总共|一共|累计|都)?(回复|回|写|发布|发表|编辑|分享|创作|发)(?:过|了|的|一下)(?:的)?(?:哪些|什么|那篇|那条)?(?:有关|关于)?(.*)$/
     );
     if (by && !(by[2] === "发" && /触$/.test(by[1])) && !/是谁|怎么|如何|什么|在哪/.test(by[1])) {
         const author = edge(by[1].replace(/在(?:论坛|社区|魔盒)(?:里|上)?$/, ""));
@@ -224,16 +224,16 @@ export function planSearch(facts, prediction = null) {
     return { intent, type, keyword, author, client, days, year, focus, queries };
 }
 
-// CMS 只决定工具及检索实体，客户端、时间范围、引用标题仍由原始输入限定。
-export function toolPlan(facts, selection) {
+// 不调用本地作者或类别识别。只校验工具参数并补齐筛选条件。
+export function toolPlan(question, siteClient, selection) {
     if (!selection || !Object.hasOwn(routes, selection.type)) return null;
     const { tool, type, keyword, author = "" } = selection;
     const group = routes[type].type;
     const tools = { post: "search_works", game: "search_game", box: "search_box", classic: "search_classic", all: "search_all" };
-    if (tools[group] !== tool || typeof keyword !== "string" || !keyword.trim() || !includes(facts.question, keyword)) return null;
-    if (typeof author !== "string" || (author && (group !== "post" || !includes(facts.question, author)))) return null;
-    if (facts.author && facts.author !== author) return null;
-    if (facts.fixed && facts.keyword !== keyword) return null;
-    if (group === "classic" && !facts.question.includes("旧版")) return null;
-    return planSearch({ ...facts, type, keyword, author });
+    if (tools[group] !== tool || typeof keyword !== "string" || !keyword.trim() || !includes(question, keyword)) return null;
+    if (typeof author !== "string" || (author && (group !== "post" || !includes(question, author)))) return null;
+    if (group === "classic" && !question.includes("旧版")) return null;
+    const { client, days, year, text } = filters(question.replace(/[《“「][^》”」]+[》”」]/g, "《》"), siteClient);
+    const focus = Object.keys(focuses).find((key) => focuses[key].some((word) => text.includes(word))) || "";
+    return planSearch({ type, keyword, author, client, days, year, focus });
 }

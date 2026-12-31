@@ -106,10 +106,12 @@ async function works(query, args, plan, authorId) {
     if (start) params.filter_start_time = start;
     // 作品 API 目前只有起始时间。跨年筛选时再查后续页，避免把今年的作品算到去年。
     const cards = [];
+    let total;
     let partial = false;
     for (let page = 1; page <= 5; page++) {
         args.signal.throwIfAborted();
         const result = await (classic ? getClassic : getWorks)(params, page);
+        if (!end) total = result.total;
         for (const row of result.list) {
             if (end && !(Date.parse(row.updated_at) < end * 1000)) continue;
             cards.push(content(row, args.client, classic));
@@ -117,7 +119,7 @@ async function works(query, args, plan, authorId) {
         if (!end || cards.length >= 5 || !result.list.length || page * result.per >= result.total) break;
         partial = page === 5;
     }
-    return { cards, partial };
+    return { cards, partial, total };
 }
 
 const defaults = [
@@ -151,6 +153,7 @@ export async function retrieve(plan, signal) {
             args.keyword = matches[0].title || author;
         }
     }
+    let total;
     let partial = false;
     async function execute(query) {
         signal.throwIfAborted();
@@ -160,6 +163,7 @@ export async function retrieve(plan, signal) {
             return all && query.scope === "author" ? list.filter((row) => byName(keyword, row)) : list;
         }
         const result = await works(query, args, plan, authorId);
+        if (!all && queries.length === 1) total = result.total;
         if (result.partial) partial = true;
         return result.cards;
     }
@@ -180,6 +184,7 @@ export async function retrieve(plan, signal) {
     }
     return {
         cards: bestCards(rows, keyword),
+        total,
         failed,
         partial,
         keyword,

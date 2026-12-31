@@ -186,13 +186,25 @@ test("CMS 工具选择复用论坛筛选、客户端和时间，拒绝伪造的�
     const { analyze, toolPlan } = await parser;
     const facts = analyze("近一周浮烟写南宫伯的帖子", "origin");
     const input = { tool: "search_works", type: "论坛", keyword: "南宫伯", author: "浮烟" };
-    const plan = toolPlan(facts, input);
+    const plan = toolPlan(facts.question, "origin", input);
     assert.equal(plan.queries[0].scope, "forum");
     assert.equal(plan.client, "origin");
     assert.equal(plan.days, 7);
-    for (const bad of [{ type: "constructor" }, { tool: "search_box" }, { author: "" }, { keyword: "陌生人" }]) {
-        assert.equal(toolPlan(facts, { ...input, ...bad }), null);
+    for (const bad of [{ type: "constructor" }, { tool: "search_box" }, { author: "未提及" }, { keyword: "陌生人" }]) {
+        assert.equal(toolPlan(facts.question, "origin", { ...input, ...bad }), null);
     }
-    const adventure = toolPlan(analyze("三山四海怎么做"), { tool: "search_game", type: "奇遇", keyword: "三山四海" });
+    const adventure = toolPlan("三山四海怎么做", "std", { tool: "search_game", type: "奇遇", keyword: "三山四海" });
     assert.deepEqual(adventure.queries.map((item) => item.scope), ["adventure", "wiki", "article"]);
+});
+
+test("统计发帖时去掉副词，模型的作者选择无需先查本地猜测的昵称", async () => {
+    const { analyze, toolPlan } = await parser;
+    for (const word of ["总共", "一共", "累计"]) {
+        const facts = analyze("浮烟" + word + "写了哪些帖子");
+        assert.deepEqual([facts.type, facts.author, facts.keyword], ["论坛", "浮烟", "浮烟"]);
+    }
+    const facts = analyze("浮烟迄今写了哪些帖子");
+    const selected = { tool: "search_works", type: "论坛", author: "浮烟", keyword: "浮烟" };
+    assert.equal(toolPlan(facts.question, "std", selected).author, "浮烟");
+    assert.equal(toolPlan("浮烟总共写了哪些帖子", "std", selected).keyword, "浮烟");
 });
