@@ -38,7 +38,7 @@ test("默认全部，兼容作品和用户旧链接，跨类型时丢弃不适�
     })) {
         assert.equal(readSearch("?type=" + old).type, type);
     }
-    assert.equal(readSearch("?type=post&scope=topic").scope, "topic");
+    assert.equal(readSearch("?type=post&scope=bps").scope, "article");
     assert.equal(readSearch("?type=user&scope=topic").scope, "author");
     assert.equal(readSearch("?type=box&scope=topic").scope, "");
     assert.equal(readSearch("?type=box&scope=app").scope, "app");
@@ -130,9 +130,9 @@ test("切换客户端更新旧版查询，重置筛选后仍跟随站点，作�
     page.methods.reset.call(ctx);
     assert.deepEqual(params.value, { q: "奇遇", client: "origin" });
     ctx.classic = false;
-    ctx.scope = "topic";
+    ctx.scope = "article";
     ctx.filters.client = ["std"];
-    assert.deepEqual(params.value, { q: "奇遇", scope: "topic", filter_client: "std" });
+    assert.deepEqual(params.value, { q: "奇遇", scope: "article", client: "origin" });
 });
 
 test("全部查询当前客户端适用分类，短词跳过科举，独立奇遇保留分页", () => {
@@ -489,33 +489,28 @@ test("奇遇按名称和公共头版本请求栏目接口，沿用顶层分页�
     assert.deepEqual(result, data);
 });
 
-test("作品复用站内 UGC 来源，旧版直连 GS，用户以原关键词请求 CMS", async () => {
+test("作品请求 CMS 关键词搜索，旧版直连 GS，用户以原关键词请求 CMS", async () => {
     const calls = [];
     const requester = () => ({
         get(url, { params }) {
             calls.push({ url, ...params });
+            if(url==="/api/cms/search/works") return {data:{data:{list:[],total:0,per:10}}};
             return { data: { data: { hits: null, page: { total: 0, pageSize: 10 } } } };
         },
     });
     const api = loadSource("service/search.js", {
         "@jx3box/jx3box-common/js/api": { $next: requester, $cms: requester },
     });
-    const empty = await api.getWorks({ q: "奇遇" }, 1);
+    const empty = await api.getWorks({ q: "奇遇", client:"std" }, 1);
     assert.deepEqual(empty.list, []);
-    await api.getWorks({ q: "奇遇", scope: "topic" }, 2);
+    await api.getWorks({ q: "奇遇", scope: "article", client: "origin" }, 2);
     await api.getClassic({ q: "奇遇", client: "std" }, 3);
     await api.getClassic({ q: "奇遇", client: "origin", filter_client: "std", filter_name: "wiki" }, 2);
     await api.searchUsers({ keyword: "008" }, 1);
     await api.searchUsers({ keyword: "浮烟说" }, 2);
     assert.deepEqual(calls, [
-        {
-            url: "/api/search",
-            q: "奇遇",
-            filter_name:
-                "wp_post,community_discussion_topic,community_discussion_topic_reply,wp_post_meta,wiki,post_collection,pvxface,pvxbody,pvxjoke,pvxemotions,question_lib,question_paper",
-            pageIndex: 1,
-        },
-        { url: "/api/search", q: "奇遇", filter_name: "community_discussion_topic", pageIndex: 2 },
+        { url: "/api/cms/search/works", q: "奇遇", client:"std", page:1 },
+        { url: "/api/cms/search/works", q: "奇遇", client: "origin", scope: "article", page: 2 },
         { url: "/api/search", q: "奇遇", filter_client: "std,wujie,all", pageIndex: 3 },
         { url: "/api/search", q: "奇遇", filter_client: "origin,all", filter_name: "wiki", pageIndex: 2 },
         { url: "/api/cms/search/user", q: "008", page: 1 },

@@ -89,6 +89,7 @@ export default {
         excerpt() {
             // 旧索引中的宏正文可能是被截断的 JSON，只展示可读的说明。
             const { name, content, subtitle } = this.item;
+            if (name === "macro" || name === "bps") return (content || "").replace(/\s+/g, " ").trim();
             return plainText(name === "wp_post_meta" ? subtitle : content || subtitle);
         },
         snippet() {

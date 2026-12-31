@@ -34,6 +34,7 @@ export function gameEntities(client) {
 }
 
 function availableScope(type, scope, client) {
+    if (type === "post" && ["macro", "bps", "pvp", "fb", "tool", "notice"].includes(scope)) return "article";
     if (type === "box" && scope === "race") return "event";
     if (type === "game" && scope === "equip") return "item";
     if (type === "game" && gameEntities(client).some((kind) => kind.value === scope)) return scope;
@@ -42,7 +43,7 @@ function availableScope(type, scope, client) {
 
 const scopes = {
     all: [],
-    post: ["article", "topic", "reply", "macro", "wiki", "collection", "pvx", "exam"],
+    post: ["article", "wiki", "forum", "appearance", "exam", "fun", "collection", "pz", "dbm", "battle", "legacy"],
     box: ["author", "team", "namespace", "app", "event"],
     game: [],
     classic: [],

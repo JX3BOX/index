@@ -90,7 +90,7 @@ const tabs = [
         type: "post",
         label: "作品",
         icon: "Collection",
-        placeholder: "搜索魔盒的玩家创作（作品、帖子等……）",
+        placeholder: "搜索作品标题或作者昵称",
         examples: ["奇遇", "稻香村", "花间游", "白皮书"],
     },
     {

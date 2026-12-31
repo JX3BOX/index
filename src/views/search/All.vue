@@ -32,7 +32,7 @@
                 <h2>{{ fallback ? "旧版搜索结果" : "搜索结果" }}</h2>
                 <span v-if="count" class="u-count">约 {{ count.toLocaleString() }} 条</span>
             </div>
-            <div class="u-tools">
+            <div v-if="hasFilters" class="u-tools">
                 <button v-if="filterCount" class="u-reset" type="button" @click="reset">重置</button>
                 <button
                     type="button"
@@ -47,7 +47,7 @@
                 </button>
             </div>
         </div>
-        <div id="search-filters" v-show="expanded" class="m-search-filter">
+        <div id="search-filters" v-show="expanded && hasFilters" class="m-search-filter">
             <div v-for="group in groups" :key="group.key" class="m-search-filter__row">
                 <span class="u-label">{{ group.label }}</span>
                 <el-checkbox-group v-model="filters[group.key]" :aria-label="group.label">
@@ -67,7 +67,7 @@
             <template #default="{ items }">
                 <template v-for="item in items" :key="item.mix_id">
                     <slot :item="item">
-                        <Post :item="item" :keyword="keyword" :classic="classic && !fallback" :show-client="!classic" />
+                        <Post :item="item" :keyword="keyword" :classic="classic && !fallback" :show-client="false" />
                     </slot>
                 </template>
             </template>
@@ -107,7 +107,16 @@ export default {
             default: () => [
                 { value: "", label: "全部" },
                 { value: "article", label: "文章" },
-                { value: "topic", label: "帖子" },
+                { value: "wiki", label: "百科" },
+                { value: "forum", label: "论坛" },
+                { value: "appearance", label: "妆容" },
+                { value: "exam", label: "考试" },
+                { value: "fun", label: "趣味" },
+                { value: "collection", label: "小册" },
+                { value: "pz", label: "配装" },
+                { value: "dbm", label: "插件" },
+                { value: "battle", label: "战斗" },
+                { value: "legacy", label: "往昔" },
             ],
         },
     },
@@ -118,18 +127,22 @@ export default {
             expanded: false,
             filters: emptyFilters(),
             distribution: {},
+            authorLabels: {},
             count: 0,
             limit: 0,
         };
     },
     computed: {
+        hasFilters() {
+            return this.classic || this.request || !["pz", "dbm", "battle"].includes(this.scope);
+        },
         fields() {
-            return this.classic ? { name: "来源", ...commonFields } : { client: "客户端", ...commonFields };
+            return this.classic ? { name: "来源", ...commonFields } : commonFields;
         },
         params() {
             const params = { q: this.keyword };
-            if (this.classic) params.client = this.$store.state.client;
-            else params.scope = this.scope;
+            if (!this.request) params.client = this.$store.state.client;
+            if (!this.classic) params.scope = this.scope;
             for (const key of Object.keys(this.fields)) {
                 if (this.filters[key].length) params["filter_" + key] = this.filters[key].join(",");
             }
@@ -140,13 +153,13 @@ export default {
             return Object.keys(this.fields).reduce((n, key) => n + this.filters[key].length, this.filters.days ? 1 : 0);
         },
         groups() {
-            const labels = { name: typeName, client: jx3box.__clients, category: categories };
+            const labels = { author: this.authorLabels, name: typeName, client: jx3box.__clients, category: categories };
             return Object.entries(this.fields)
                 .map(([key, label]) => {
                     const options = Object.entries(this.distribution[key] || {})
                         .filter(([value]) => value.trim())
                         .sort((a, b) => b[1] - a[1])
-                        .slice(0, key === "name" ? undefined : 10)
+                        .slice(0, key === "name" || (!this.classic && key === "category") ? undefined : 10)
                         .map(([value, total]) => ({ value, total, label: labels[key]?.[value] || value }));
                     return { key, label, options };
                 })
@@ -168,9 +181,12 @@ export default {
         reset() {
             this.filters = emptyFilters();
         },
-        onLoaded({ total, distribution }) {
+        onLoaded({ total, distribution, authorLabels }) {
             // 保留完整的可选项，勾选一项后仍能继续多选或取消。
-            if (!this.filterCount) this.distribution = distribution;
+            if (!this.filterCount) {
+                this.distribution = distribution;
+                this.authorLabels = authorLabels || {};
+            }
             // 老接口的分页总数有上限，来源分布提供各来源的估算命中数。
             this.limit = total;
             this.count = Object.values(distribution.name || {}).reduce((sum, n) => sum + n, 0) || total;

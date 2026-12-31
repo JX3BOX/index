@@ -1,16 +1,5 @@
 import { $cms, $next, $node } from "@jx3box/jx3box-common/js/api";
 
-const workSources = {
-    article: "wp_post",
-    topic: "community_discussion_topic",
-    reply: "community_discussion_topic_reply",
-    macro: "wp_post_meta",
-    wiki: "wiki",
-    collection: "post_collection",
-    pvx: "pvxface,pvxbody,pvxjoke,pvxemotions",
-    exam: "question_lib,question_paper",
-};
-
 export function getNamespace(key, signal) {
     return $cms({ mute: true }).get("/api/cms/namespace/key", { params: { key }, signal });
 }
@@ -71,10 +60,51 @@ export function getClassic({ client, ...params }, page) {
     return searchContent({ ...params, filter_client }, page);
 }
 
-// 统一作品索引上线前，复用 GS 已收录的作品类型。商城等非 UGC 只在旧版出现。
-export function getWorks({ scope, ...params }, page) {
-    const sources = workSources[scope] || Object.values(workSources).join(",");
-    return searchContent({ ...params, filter_name: sources }, page);
+const publicLists = {
+    pz: { endpoint: "/api/cms/app/pz", path: "pz/view/", label: "配装", category: "配装方案", key: "search" },
+    dbm: { endpoint: "/api/cms/dbm/pkg", path: "dbm/pkg/", label: "插件", category: "插件数据", key: "_search" },
+    battle: { endpoint: "/api/cms/battle/public-list", path: "combat/", label: "战斗", category: "战斗数据", key: "title" },
+};
+
+async function publicWorks({ scope, client, q }, page) {
+    const { endpoint, path, label, category, key } = publicLists[scope];
+    const battle = scope === "battle";
+    const pagination = battle ? { pageIndex: page, pageSize: 10 } : { page, per: 10 };
+    // 本地 CMS 的配装索引为空，开发时直接使用配装器的公开列表。
+    const options = { mute: true };
+    if (scope === "pz" && process.env.NODE_ENV === "development" && process.env.VUE_APP_PZ_LOCAL !== "1") {
+        options.proxy = false;
+        options.domain = "https://cms.jx3box.com";
+    }
+    const { data } = await $cms(options).get(endpoint, { params: { client, [key]: q, ...pagination } });
+    const result = data.data;
+    return {
+        page,
+        per: battle ? result.page.pageSize : result.per,
+        total: battle ? result.page.total : result.total ?? (page - 1) * result.per + result.list.length,
+        simplePaging: scope === "pz",
+        hasMore: scope === "pz" && page * result.per < 100 && (result.has_more ?? page * result.per < result.total),
+        distribution: {},
+        list: (result.list || []).map((row) => ({
+            name: scope,
+            mix_id: scope + ":" + row.id,
+            convert_image: battle ? row.banner || row.cover : row.pkg_extend?.banner,
+            label,
+            category,
+            title: row.title || row.name || category,
+            content: row.desc?.slice(0, 220),
+            author: battle ? row.author?.name : row.pz_author_info?.display_name || row.pkg_user?.display_name || row.author,
+            updated_at: row.updated_at,
+            client: row.client,
+            link: path + row.id,
+        })),
+    };
+}
+
+export async function getWorks(params, page) {
+    if (Object.hasOwn(publicLists, params.scope)) return publicWorks(params, page);
+    const { data } = await $cms({ mute: true }).get("/api/cms/search/works", { params: { ...params, page } });
+    return data.data;
 }
 
 export async function getGameResults({ keyword, client, kind, per, preview, cursor, signal }, page) {

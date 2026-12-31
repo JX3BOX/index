@@ -11,7 +11,12 @@
         </div>
         <template v-else>
             <slot :items="items" :total="total" />
-            <div v-if="!preview && (nextCursor === undefined ? pageTotal > per : nextCursor)" class="m-search-pages">
+            <div v-if="!preview && simplePaging" class="m-search-pages is-simple">
+                <el-button :disabled="loading || page === 1" @click="changePage(page - 1)">上一页</el-button>
+                <span>{{ page }}</span>
+                <el-button :disabled="loading || !hasMore" @click="changePage(page + 1)">下一页</el-button>
+            </div>
+            <div v-else-if="!preview && (nextCursor === undefined ? pageTotal > per : nextCursor)" class="m-search-pages">
                 <el-button
                     v-if="nextCursor === undefined ? page * per < pageTotal : nextCursor"
                     text
@@ -46,6 +51,8 @@ export default {
     emits: ["loaded"],
     data() {
         return {
+            simplePaging: false,
+            hasMore: false,
             nextCursor: undefined,
             items: [],
             total: 0,
@@ -88,6 +95,8 @@ export default {
                 ) {
                     throw new Error("搜索结果格式错误");
                 }
+                this.simplePaging = !!result.simplePaging;
+                this.hasMore = !!result.hasMore;
                 this.nextCursor = result.nextCursor;
                 this.page = page;
                 this.items = append ? this.items.concat(result.list) : result.list;
