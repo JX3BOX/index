@@ -24,7 +24,6 @@
                     </template>
                 </p>
                 <p v-else-if="loading">正在查找相关资料…</p>
-                <p v-else-if="checking && !cards.length">正在本机核对检索词…</p>
                 <p v-else-if="!cards.length">{{ emptyMessage }}</p>
                 <small
                     >{{ status }}<template v-if="partial"> · 仅展示部分结果</template
@@ -59,10 +58,9 @@
 <script>
 import Spark from "./Spark.vue";
 import { TopRight, User, Right } from "@element-plus/icons-vue";
-import { infer } from "./localModel";
+import { getSearchPlan } from "@/service/search";
 import { summaryChoices, composeSummary } from "./localPlan";
-import { analyze, parsePrediction, planSearch, shouldInfer } from "./intent/plan.mjs";
-import { intentMessages, intentLimit, summaryPrompt } from "./intent/prompt.mjs";
+import { analyze, planSearch, toolPlan } from "./intent/plan.mjs";
 import { preloadGameNames } from "./intent/lexicon.mjs";
 import { retrieve } from "./localResults";
 
@@ -86,7 +84,6 @@ export default {
             status: "",
             emptyMessage: "",
             loading: true,
-            checking: false,
             partial: false,
             failed: false,
         };
@@ -96,42 +93,33 @@ export default {
     },
     async mounted() {
         const { signal } = this.controller;
-        await preloadGameNames();
-        if (signal.aborted) return;
-        const facts = analyze(this.keyword, this.client);
-        const initial = planSearch(facts);
-        // 确定的专名无需等生成；自然语言先给规则结果，只有计划改变时才重新检索。
-        const question = facts.question.slice(0, 128);
-        const prediction = shouldInfer(facts)
-            ? infer(intentMessages(question, facts.lexicon), intentLimit, signal)
-                  .then(parsePrediction)
-                  .catch(() => null)
-            : null;
+        const q = this.keyword.trim();
+        const selection = q.length <= 128 ? getSearchPlan(q, this.client, signal).catch(() => null) : null;
         try {
-            let plan = initial;
-            await this.search(plan);
-            if (prediction) {
-                this.checking = true;
-                const parsed = await prediction;
-                signal.throwIfAborted();
-                const refined = planSearch(facts, parsed);
-                if (
-                    refined.type !== initial.type ||
-                    refined.keyword !== initial.keyword ||
-                    refined.author !== initial.author
-                ) {
-                    if (await this.search(refined)) plan = refined;
-                }
+            await preloadGameNames();
+            signal.throwIfAborted();
+            const facts = analyze(q, this.client);
+            const initial = planSearch(facts);
+            // 明确的检索立即发出。模糊问题给工具选择短暂优先期，超时先展示关键词结果。
+            const preferred = selection && !facts.author && !facts.fixed
+                ? await Promise.race([selection, new Promise((resolve) => setTimeout(resolve, 1200))])
+                : null;
+            signal.throwIfAborted();
+            const first = toolPlan(facts, preferred) || initial;
+            await this.search(first).catch((error) => {
+                if (!selection || preferred || signal.aborted) throw error;
+                this.emptyMessage = "检索暂时不可用，请稍后重试。";
+                this.loading = false;
+            });
+            const next = toolPlan(facts, await selection);
+            signal.throwIfAborted();
+            if (next && (next.type !== first.type || next.keyword !== first.keyword || next.author !== first.author)) {
+                await this.search(next);
             }
-            if (this.cards.length < 2 || plan.author || plan.intent !== "question") return;
-            const choices = summaryChoices(this.cards, "");
-            const selected = await infer(summaryPrompt(question, choices), 4, signal).catch(() => "");
-            if (!signal.aborted) this.summary = composeSummary(choices, selected, "");
         } catch {
             if (!signal.aborted && !this.cards.length) this.emptyMessage = "检索暂时不可用，请稍后重试。";
         } finally {
             this.loading = false;
-            this.checking = false;
         }
     },
     methods: {

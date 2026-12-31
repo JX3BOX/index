@@ -162,11 +162,7 @@ export default {
     },
     created() {
         this.syncLocation();
-        if (!this.mock) {
-            import("./localModel")
-                .then(({ preload }) => preload())
-                .catch(() => {}); // 预加载失败时，搜索仍可按关键词查询。
-        }
+        if (!this.mock) import("./intent/lexicon.mjs").then(({ preloadGameNames }) => preloadGameNames()).catch(() => {});
         this.history.sync();
         // 公共头通过 GET 表单打开搜索页，刷新与前进后退不重复添加。
         if (!this.mock && this.q && performance.getEntriesByType("navigation")[0]?.type === "navigate") {

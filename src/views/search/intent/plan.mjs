@@ -68,6 +68,11 @@ function splitAuthor(text) {
         const author = edge(by[1].replace(/在(?:论坛|社区|魔盒)(?:里|上)?$/, ""));
         return { author: genericAuthor.test(author) ? "" : author, body: edge(by[3]), reply: by[2].startsWith("回") };
     }
+    // “甲写乙的帖子”中，写后可以直接接主题。限制作品后缀，避免把普通问句拆成署名。
+    const direct = text.match(/^([^的，,。\s]{1,24}?)\s*写\s*(?:关于|有关)?(.+?的(?:帖子|贴子|论坛帖|文章|攻略|作品))$/);
+    if (direct && !/(?:怎么|如何|什么|谁|哪|改$|手$|编$|撰$|描$|续$)/.test(direct[1])) {
+        return { author: genericAuthor.test(direct[1]) ? "" : direct[1], body: direct[2] };
+    }
     const possessive = text.match(/^([^的\s]{1,20})的(作品|个人作品|.+回帖)$/);
     if (possessive) return { author: possessive[1], body: possessive[2] };
     return { author: "", body: text };
@@ -217,4 +222,18 @@ export function planSearch(facts, prediction = null) {
         ? "navigation"
         : "search";
     return { intent, type, keyword, author, client, days, year, focus, queries };
+}
+
+// CMS 只决定工具及检索实体，客户端、时间范围、引用标题仍由原始输入限定。
+export function toolPlan(facts, selection) {
+    if (!selection || !Object.hasOwn(routes, selection.type)) return null;
+    const { tool, type, keyword, author = "" } = selection;
+    const group = routes[type].type;
+    const tools = { post: "search_works", game: "search_game", box: "search_box", classic: "search_classic", all: "search_all" };
+    if (tools[group] !== tool || typeof keyword !== "string" || !keyword.trim() || !includes(facts.question, keyword)) return null;
+    if (typeof author !== "string" || (author && (group !== "post" || !includes(facts.question, author)))) return null;
+    if (facts.author && facts.author !== author) return null;
+    if (facts.fixed && facts.keyword !== keyword) return null;
+    if (group === "classic" && !facts.question.includes("旧版")) return null;
+    return planSearch({ ...facts, type, keyword, author });
 }

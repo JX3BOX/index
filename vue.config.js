@@ -106,15 +106,6 @@ module.exports = {
         // 本地模型由 devServer 静态提供，避免打进 dist 或读入 webpack 内存。
         config.plugin("copy").tap(([options]) => {
             options.patterns[0].globOptions.ignore.push("**/search-local/**");
-            if (process.env.NODE_ENV === "production") {
-                for (const file of ["transformers.min.js", "ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"]) {
-                    options.patterns.push({
-                        from: path.resolve(__dirname, "node_modules/@huggingface/transformers/dist", file),
-                        to: "search-local/3.8.1/" + file,
-                        info: { minimized: true },
-                    });
-                }
-            }
             return [options];
         });
 
@@ -190,7 +181,6 @@ module.exports = {
     },
 
     configureWebpack: {
-        module: { parser: { javascript: { worker: ["...", "*workerFactory.create()"] } } },
         plugins: [
             new webpack.DefinePlugin({
                 // 全局注入，用于 JS 或其他代码中

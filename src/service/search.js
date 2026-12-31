@@ -1,5 +1,10 @@
 import { $cms, $next, $node } from "@jx3box/jx3box-common/js/api";
 
+export async function getSearchPlan(q, client, signal) {
+    const { data } = await $cms({ mute: true }).post("/api/cms/search/ai", { q, client }, { signal, timeout: 6000 });
+    return data?.data?.plan;
+}
+
 export function getNamespace(key, signal) {
     return $cms({ mute: true }).get("/api/cms/namespace/key", { params: { key }, signal });
 }
