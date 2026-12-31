@@ -41,6 +41,7 @@
         >
             <span class="u-number">{{ index + 1 }}</span>
             <div class="u-body">
+                <img v-if="card.image" class="u-cover" :src="card.image" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$event.target.hidden = true" />
                 <h3>{{ card.title }}</h3>
                 <p v-if="card.detail" :class="{ 'is-macro': /\/cast\b/i.test(card.detail) }">{{ card.detail }}</p>
                 <div class="u-meta">
@@ -58,9 +59,9 @@
 <script>
 import Spark from "./Spark.vue";
 import { TopRight, User, Right } from "@element-plus/icons-vue";
-import { getSearchPlan } from "@/service/search";
+import { getSearchAnswer } from "@/service/search";
 import { summaryChoices, composeSummary } from "./localPlan";
-import { analyze, planSearch, toolPlan } from "./intent/plan.mjs";
+import { analyze, planSearch } from "./intent/plan.mjs";
 import { preloadGameNames } from "./intent/lexicon.mjs";
 import { retrieve } from "./localResults";
 
@@ -68,7 +69,7 @@ export default {
     components: { TopRight, User, Right, Spark },
     computed: {
         summaryParts() {
-            return this.summary.split(/ (\[[1-5]\])(?=[、。])/).map((text, i) => {
+            return this.summary.split(/(\[[1-5]\])/).map((text, i) => {
                 const card = i % 2 && this.cards[Number(text[1]) - 1];
                 return card ? { text: text[1], card } : { text };
             });
@@ -95,15 +96,23 @@ export default {
         const { signal } = this.controller;
         const q = this.keyword.trim();
         try {
-            const selection = q.length <= 128 ? await getSearchPlan(q, this.client, signal).catch(() => null) : null;
+            const answer = q.length <= 128 ? await getSearchAnswer(q, this.client, signal).catch(() => null) : null;
             signal.throwIfAborted();
-            let plan = toolPlan(q, this.client, selection);
-            if (!plan) {
-                await preloadGameNames();
-                signal.throwIfAborted();
-                plan = planSearch(analyze(q, this.client));
+            if (answer?.plan && Array.isArray(answer.cards)) {
+                this.display(answer.plan, answer);
+                return;
             }
-            await this.search(plan);
+            // CMS 未部署或不可用时才启动原有关键词检索。
+            await preloadGameNames();
+            signal.throwIfAborted();
+            const plan = planSearch(analyze(q, this.client));
+            const result = await retrieve(plan, signal);
+            signal.throwIfAborted();
+            if (result.cards.length) {
+                const total = plan.keyword === plan.author ? result.total : undefined;
+                result.summary = composeSummary(summaryChoices(result.cards, plan.author), "", plan.author, plan.type, total);
+            }
+            this.display(plan, result);
         } catch {
             if (!signal.aborted && !this.cards.length) this.emptyMessage = "检索暂时不可用，请稍后重试。";
         } finally {
@@ -111,10 +120,7 @@ export default {
         }
     },
     methods: {
-        async search(plan) {
-            const { signal } = this.controller;
-            const result = await retrieve(plan, signal);
-            signal.throwIfAborted();
+        display(plan, result) {
             this.cards = result.cards;
             this.failed = !!result.failed;
             this.partial = !!result.partial;
@@ -129,8 +135,7 @@ export default {
                 .filter(Boolean)
                 .join(" · ");
             if (this.cards.length) {
-                const total = keyword === plan.author ? result.total : undefined;
-                this.summary = composeSummary(summaryChoices(this.cards, plan.author), "", plan.author, plan.type, total);
+                this.summary = result.summary;
             } else if (this.failed) {
                 this.emptyMessage = "部分来源暂时无法访问，未找到可展示的结果。";
             } else if (result.missing === "author") {
@@ -237,6 +242,14 @@ export default {
     }
 }
 .u-reference {
+    .u-cover {
+        float: right;
+        width: min(26%, 124px);
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+        margin: 0 0 6px 12px;
+        border-radius: 8px;
+    }
     display: grid;
     grid-template-columns: 26px minmax(0, 1fr) 16px;
     gap: 12px;
