@@ -46,9 +46,9 @@
             </header>
             <main v-if="!home" class="m-search-wrap" @pointerover="sparkleRow" @pointerout="leaveRow">
                 <div ref="stars" class="m-search-stars" aria-hidden="true"></div>
-                <Showcase v-if="mock" :query="query" @navigate="navigate" />
+                <Showcase v-if="mock" :query="query" :show-namespace="showNamespace" @navigate="navigate" />
                 <template v-else>
-                    <Namespace v-if="type !== 'box'" :key="q" :keyword="q" />
+                    <Namespace v-if="showNamespace" :key="q" :keyword="q" />
                     <ContentResults
                         v-if="['all', 'post', 'classic'].includes(type)"
                         :key="type + ':' + q"
@@ -139,6 +139,9 @@ export default {
     },
     computed: {
         ...mapState(["q", "type"]),
+        showNamespace() {
+            return this.type === "all" || this.type === "classic";
+        },
         siteClient() {
             return this.$store.state.client;
         },

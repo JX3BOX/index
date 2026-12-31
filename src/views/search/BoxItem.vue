@@ -23,13 +23,13 @@
 </template>
 
 <script>
-import { Box, Flag, Medal, Postcard, TopRight, Trophy } from "@element-plus/icons-vue";
+import { Box, Flag, Medal, TopRight, Trophy } from "@element-plus/icons-vue";
 import Author from "./Author.vue";
 import Highlight from "./Highlight.vue";
 
 export default {
     name: "BoxItem",
-    components: { Author, Highlight, Box, Flag, Medal, Postcard, TopRight, Trophy },
+    components: { Author, Highlight, Box, Flag, Medal, TopRight, Trophy },
     props: { item: { type: Object, required: true }, keyword: { type: String, required: true } },
     data() {
         return { broken: false };
@@ -37,7 +37,7 @@ export default {
     computed: {
         icon() {
             return (
-                { namespace: "Postcard", team: "Flag", app: "Box", race: "Trophy", score: "Medal" }[this.item.kind] ||
+                { team: "Flag", app: "Box", race: "Trophy", score: "Medal" }[this.item.kind] ||
                 "Box"
             );
         },

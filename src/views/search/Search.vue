@@ -95,7 +95,7 @@ const tabs = [
         type: "box",
         label: "魔盒",
         icon: "Box",
-        placeholder: "搜索魔盒的实体（作者、团队、铭牌等……）",
+        placeholder: "搜索魔盒的实体（作者、团队、应用等……）",
         examples: ["宏库", "浮烟", "奇遇", "秘境百强"],
     },
     {

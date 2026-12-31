@@ -1,4 +1,10 @@
 <template>
+    <Namespace
+        v-if="showNamespace"
+        :key="query.q"
+        :keyword="query.q"
+        :example="{ key: '奇遇', desc: '茗伊奇遇查询' }"
+    />
     <ContentResults
         v-if="query.type === 'post' || query.type === 'classic'"
         :key="query.type"
@@ -48,7 +54,7 @@
                     查看魔盒 <el-icon><ArrowRight /></el-icon>
                 </button>
             </div>
-            <BoxItem :item="objects[0]" keyword="奇遇" />
+            <BoxItem :item="objects.find((item) => item.kind === 'app')" keyword="奇遇" />
         </section>
     </section>
 </template>
@@ -56,6 +62,7 @@
 <script>
 import { ArrowRight } from "@element-plus/icons-vue";
 import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
+import Namespace from "../Namespace.vue";
 import ContentResults from "../All.vue";
 import BoxResults from "../Box.vue";
 import BoxItem from "../BoxItem.vue";
@@ -69,7 +76,6 @@ import { examples, destination } from "./game";
 
 const rank = destination("/rank/#/luoyangzhizhan/rank");
 const objects = [
-    { kind: "namespace", title: "剑网3.com/奇遇", desc: "茗伊奇遇查询", url: "https://剑网3.com/奇遇" },
     {
         kind: "author",
         ID: 8,
@@ -97,8 +103,8 @@ const objects = [
 
 export default {
     name: "SearchShowcase",
-    components: { ContentResults, Post, Versions, BoxResults, BoxItem, Spark, GamePreview, GameCards, ArrowRight },
-    props: { query: { type: Object, required: true } },
+    components: { Namespace, ContentResults, Post, Versions, BoxResults, BoxItem, Spark, GamePreview, GameCards, ArrowRight },
+    props: { showNamespace: Boolean, query: { type: Object, required: true } },
     emits: ["navigate"],
     data() {
         return { objects, workScopes, featured, adventure: examples.阴阳两界, scope: "" };

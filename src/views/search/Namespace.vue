@@ -17,18 +17,28 @@ import { getNamespace } from "@/service/search";
 export default {
     name: "Namespace",
     components: { Postcard, TopRight },
-    props: { keyword: { type: String, required: true } },
+    props: { example: Object, keyword: { type: String, required: true } },
     data() {
-        return { record: null };
+        return { record: null, controller: null };
     },
     computed: {
         url() {
             return "https://剑网3.com/" + encodeURIComponent(this.record.key);
         },
     },
+    beforeUnmount() {
+        this.controller?.abort();
+    },
     async created() {
         try {
-            const { data } = await getNamespace(this.keyword);
+            if (this.example) {
+                if (this.keyword === this.example.key) this.record = this.example;
+                return;
+            }
+            this.controller = new AbortController();
+            const { signal } = this.controller;
+            const { data } = await getNamespace(this.keyword, signal);
+            if (signal.aborted) return;
             const record = data.data;
             if (record?.key?.toLowerCase() === this.keyword.toLowerCase()) this.record = record;
         } catch {

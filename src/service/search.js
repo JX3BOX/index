@@ -11,8 +11,8 @@ const workSources = {
     exam: "question_lib,question_paper",
 };
 
-export function getNamespace(key) {
-    return $cms({ mute: true }).get("/api/cms/namespace/key", { params: { key } });
+export function getNamespace(key, signal) {
+    return $cms({ mute: true }).get("/api/cms/namespace/key", { params: { key }, signal });
 }
 
 export async function searchUsers({ keyword }, page) {

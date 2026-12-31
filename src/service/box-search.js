@@ -4,25 +4,12 @@ import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
 import { loadBoxMenu } from "@jx3box/jx3box-ui/src/header/box-menu";
 import menu from "@jx3box/jx3box-ui/assets/data/box.json";
 import { getClientRoot } from "@/utils/game-client";
-import { getNamespace, searchUsers } from "./search";
+import { searchUsers } from "./search";
 
-export const boxTypes = { namespace: "铭牌", author: "作者", team: "团队", app: "应用", race: "赛事" };
+export const boxTypes = { author: "作者", team: "团队", app: "应用", race: "赛事" };
 
 function pageOf(list) {
     return { list, total: list.length, per: list.length || 1 };
-}
-
-async function namespace({ keyword }) {
-    const { data } = await getNamespace(keyword);
-    const item = data.data;
-    if (item?.key?.toLowerCase() !== keyword.toLowerCase()) return pageOf([]);
-    return pageOf([
-        {
-            title: "剑网3.com/" + item.key,
-            desc: item.desc,
-            url: "https://剑网3.com/" + encodeURIComponent(item.key),
-        },
-    ]);
 }
 
 async function applications({ keyword, client }) {
@@ -89,7 +76,7 @@ async function races({ keyword, client }) {
     );
 }
 
-const queries = { namespace, author: searchUsers, team: teams, app: applications, race: races };
+const queries = { author: searchUsers, team: teams, app: applications, race: races };
 
 export async function searchBox({ scope, keyword, client }, page) {
     const args = { keyword, client };

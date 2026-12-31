@@ -821,3 +821,39 @@ test("游戏预览只显示有内容的组，完全匹配优先且保持同级�
     const results = { b, e: row, a, c: { items: [] }, d: { failed: true } };
     assert.deepEqual(game.computed.visible.call({ groups, results }), [row, a, b]);
 });
+
+test("仅顶层全部和旧版启用铭牌，魔盒旧铭牌筛选回退全部", () => {
+    const { showNamespace } = loadSource("views/search/Index.vue", {
+        vuex: { mapState: () => ({}) },
+        "@element-plus/icons-vue": {},
+        "./sparkle": {},
+    }, "production").default.computed;
+    for (const type of ["all", "classic"]) assert.equal(showNamespace.call({ type }), true);
+    for (const type of ["game", "post", "box", "wiki", "google"]) assert.equal(showNamespace.call({ type }), false);
+    assert.equal(readSearch("?type=box&scope=namespace").scope, "");
+});
+
+test("铭牌离开栏目后忽略迟到响应，样例不查询真实铭牌", async () => {
+    let resolve;
+    let requests = 0;
+    const component = loadSource("views/search/Namespace.vue", {
+        "@element-plus/icons-vue": {},
+        "@/service/search": {
+            getNamespace() {
+                requests++;
+                return new Promise((done) => { resolve = done; });
+            },
+        },
+    }).default;
+    const ctx = { ...component.data(), keyword: "奇遇" };
+    const loading = component.created.call(ctx);
+    component.beforeUnmount.call(ctx);
+    assert.ok(ctx.controller.signal.aborted);
+    resolve({ data: { data: { key: "奇遇" } } });
+    await loading;
+    assert.equal(ctx.record, null);
+    ctx.example = { key: "奇遇" };
+    await component.created.call(ctx);
+    assert.equal(ctx.record, ctx.example);
+    assert.equal(requests, 1);
+});

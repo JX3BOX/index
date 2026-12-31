@@ -42,7 +42,7 @@ function availableScope(type, scope, client) {
 const scopes = {
     all: [],
     post: ["article", "topic", "reply", "macro", "wiki", "collection", "pvx", "exam"],
-    box: ["namespace", "author", "team", "app", "race"],
+    box: ["author", "team", "app", "race"],
     game: [],
     classic: [],
     wiki: [],
