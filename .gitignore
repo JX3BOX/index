@@ -33,3 +33,6 @@ yarn-error.log*
 .nuxt
 .history
 pve
+
+# Local search inference assets
+/public/search-local/

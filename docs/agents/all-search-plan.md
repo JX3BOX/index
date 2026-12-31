@@ -1,6 +1,6 @@
 # 搜索中心「全部」对话式搜索
 
-2026-12-29 讨论记录。**「全部」排在第一个，对话能力最后开发。** 目前已完成搜索中心界面和旧版检索，浏览器内的模型、Agent 和连续追问仍待实施。
+2026-12-29 讨论记录。**「全部」排在第一个，对话能力最后开发。** 生产环境使用旧版检索。2026-12-31 已在本机开发服务试跑浏览器模型，见[意图识别和评测](search-intent.md)。连续追问仍待实施。
 
 ## 当前搜索中心
 
@@ -69,3 +69,20 @@
 
 - 小模型选型、进一步蒸馏和剑网 3 专用 LoRA 均待评估。可用同一组真实问题比较意图识别、接口选择、回答与引用是否一致，以及手机和电脑上的下载量、内存占用和首答时间。
 - 对话能力接入前，再确认旧站 `type=all` 链接是否需要继续直达旧版结果。
+
+## 2026-12-31 本机试验版
+
+「全部」已接入浏览器本地综合搜索，旧版可单独切换，Mock 仍走原有示例。模型只在浏览器 Worker 内运行，业务搜索沿用项目配置的接口，仍需联网或启动相应服务。
+
+- 先用规则提取作者、主题并检索，卡片无需等待模型。作者精确命中后用 UID 过滤作品。明确分类时复用各页签已有的检索接口。无明确范围时先查作品、作者、应用、团队、奇遇、成就、物品和任务，结果较少时补查旧版。按链接去重，最多五条。
+- Qwen2.5-0.5B-Instruct 的自由生成测试出现错误解释已取消的装分条件。因此先用模型提取类型、关键词、作者和挑选资料编号，程序从已有卡片组织摘录，编号对应卡片顺序。作者查询直接列出标题。暂不支持连续追问或完整攻略生成。
+- 本机资源目录为 `public/search-local/`，已排除 Git 和 webpack 的静态复制。启动 `npm run dev` 后访问 `/search/?q=阴阳两界怎么做`。无模型时仍显示关键词结果。不要将整个 public 目录直接上传。
+- 浏览器从 `https://cdn.jx3box.com/ai/llm/qwen2.5-0.5b-instruct-q4-22942cb7/` 加载四份 JSON 和 `model_q4.packed.bin`。Worker 解压并还原 ONNX，校验原始 SHA-256 后写入 OPFS。仅传输格式改变，已有同版缓存可继续复用。复现压缩时运行 `node tests/intent/pack-model.cjs`，核对输出字节数与 currentModel.packed 一致。压缩布局仅适用于此权重。
+- Node 离线评测和重新打包时将 [ONNX 模型快照](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/tree/22942cb7d7ba4cc81bb4673549ca4d4614469b5e) 的 config.json、generation_config.json、tokenizer.json、tokenizer_config.json 和 onnx/model_q4.onnx 按原结构放入该目录的 qwen 子目录。权重 SHA-256 为 `09235a3b1c135cd04ef570e5053b5c079e028078a2cc5f76ba6a251e91bf3296`。浏览器本地测试仍需将 @huggingface/transformers 3.8.1 的 dist 中 transformers.min.js 和 ort-wasm-simd-threaded.jsep 的 mjs、wasm 两个文件放入 search-local 根目录。
+- 进入搜索页即异步预加载，Mock 除外。模型与分词器共五份文件由 Worker 缓存在当前站点的 OPFS 目录 `jx3box-qwen-q4-22942cb7`。后续版本使用独立目录，按下面的流程切换。不同协议、主机、端口的缓存相互独立，清除站点数据或浏览器回收空间后会重新加载。OPFS 不可用时仅在页面内复用。生产构建从 @huggingface/transformers 复制运行库和 WASM 到 search-local/3.8.1/，随站点静态资源发布。
+
+### 模型升级与回退
+
+- 修改 `src/views/search/localModelConfig.js` 的 `currentModel`，保留首版 `legacyModel`。每次换文件或量化类型均分配新版本号，配置模型根地址（末尾带斜杠）、dtype、相对文件名、字节数和 SHA-256。模型须兼容本地 Transformers.js 的 text-generation、聊天模板与 WASM，文件 basename 必须唯一。能取得硬件适配器时优先试用 WebGPU，启动失败再尝试 WASM。配置随前端发布，切换 CDN 时需允许跨域读取。
+- 页面预加载在同源 Web Lock 内完成。读取 `jx3box-search-active.json`，优先校验目标缓存，再复用上一版同名且校验一致的文件，其余从配置地址下载。新目录为 `jx3box-search-model-版本号`。校验、加载、短文本试推理成功后才写入活动记录并清理其他模型目录。清理失败在下次加载重试。升级期间应预留两版所需空间。
+- 下载、校验或试运行失败时，使用上一个版本的本地文件重新加载，成功后清除失败的候选目录。没有可用版本时保留普通关键词检索。没有 OPFS 或 Web Locks 时只在内存中运行。删除仅影响当前浏览器、当前站点的模型缓存，不会改动 public 源文件或 OSS。

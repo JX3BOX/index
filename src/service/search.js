@@ -44,12 +44,12 @@ function getGsRequest() {
     return gsRequest;
 }
 
-export function geSearch(params) {
-    return getGsRequest().get("/api/search", { params });
+export function geSearch(params, signal) {
+    return getGsRequest().get("/api/search", { params, signal });
 }
 
-async function searchContent(params, page) {
-    const { data } = await geSearch({ ...params, pageIndex: page });
+async function searchContent({ signal, ...params }, page) {
+    const { data } = await geSearch({ ...params, pageIndex: page }, signal);
     const { hits, distribution, page: pager } = data.data;
     return { list: hits || [], total: pager.total, per: pager.pageSize, distribution: distribution || {} };
 }
@@ -66,7 +66,7 @@ const publicLists = {
     battle: { endpoint: "/api/cms/battle/public-list", path: "combat/", label: "战斗", category: "战斗数据", key: "title" },
 };
 
-async function publicWorks({ scope, client, q }, page) {
+async function publicWorks({ scope, client, q, signal }, page) {
     const { endpoint, path, label, category, key } = publicLists[scope];
     const battle = scope === "battle";
     const pagination = battle ? { pageIndex: page, pageSize: 10 } : { page, per: 10 };
@@ -76,7 +76,7 @@ async function publicWorks({ scope, client, q }, page) {
         options.proxy = false;
         options.domain = "https://cms.jx3box.com";
     }
-    const { data } = await $cms(options).get(endpoint, { params: { client, [key]: q, ...pagination } });
+    const { data } = await $cms(options).get(endpoint, { params: { client, [key]: q, ...pagination }, signal });
     const result = data.data;
     return {
         page,
@@ -102,8 +102,12 @@ async function publicWorks({ scope, client, q }, page) {
 }
 
 export async function getWorks(params, page) {
-    if (Object.hasOwn(publicLists, params.scope)) return publicWorks(params, page);
-    const { data } = await $cms({ mute: true }).get("/api/cms/search/works", { params: { ...params, page } });
+    // 独立列表不支持 UID / 时间筛选，带筛选条件的查询交给作品索引。
+    if (Object.hasOwn(publicLists, params.scope) && !params.filter_author && !params.filter_start_time) {
+        return publicWorks(params, page);
+    }
+    const { signal, ...filters } = params;
+    const { data } = await $cms({ mute: true }).get("/api/cms/search/works", { params: { ...filters, page }, signal });
     return data.data;
 }
 

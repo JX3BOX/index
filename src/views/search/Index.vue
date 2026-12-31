@@ -49,8 +49,15 @@
                 <Showcase v-if="mock" :query="query" :show-namespace="showNamespace" @navigate="navigate" />
                 <template v-else>
                     <Namespace v-if="showNamespace" :key="q" :keyword="q" />
+                    <LocalSearch
+                        v-if="type === 'all'"
+                        :key="siteClient + ':' + q"
+                        :keyword="q"
+                        :client="siteClient"
+                        @classic="navigate({ type: 'classic', scope: '' })"
+                    />
                     <ContentResults
-                        v-if="['all', 'post', 'classic'].includes(type)"
+                        v-else-if="['all', 'post', 'classic'].includes(type)"
                         :key="type + ':' + q"
                         :classic="type !== 'post'"
                         :fallback="type === 'all'"
@@ -122,6 +129,7 @@ export default {
         BoxResults,
         Game,
         ContentResults,
+        LocalSearch: defineAsyncComponent(() => import("./LocalSearch.vue")),
         Wiki,
         Google,
         ...(Showcase ? { Showcase } : {}),
@@ -154,6 +162,11 @@ export default {
     },
     created() {
         this.syncLocation();
+        if (!this.mock) {
+            import("./localModel")
+                .then(({ preload }) => preload())
+                .catch(() => {}); // 预加载失败时，搜索仍可按关键词查询。
+        }
         this.history.sync();
         // 公共头通过 GET 表单打开搜索页，刷新与前进后退不重复添加。
         if (!this.mock && this.q && performance.getEntriesByType("navigation")[0]?.type === "navigate") {

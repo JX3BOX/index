@@ -35,14 +35,15 @@
                             <svg
                                 v-if="tab.type === 'game'"
                                 viewBox="0 0 24 24"
+                                style="transform: scale(1.12)"
                                 fill="none"
                                 stroke="currentColor"
-                                stroke-width="1.7"
+                                stroke-width="1.45"
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
                             >
                                 <path
-                                    d="M8 5h8c3 0 4 2.1 4.6 5l1.2 6.1c.6 3.4-2.3 4-4 2.3L15.4 16H8.6l-2.4 2.4c-1.7 1.7-4.6 1.1-4-2.3L3.4 10C4 7.1 5 5 8 5Z"
+                                    d="M8 3.5h8c3 0 4 2.5 4.6 6l1.2 7.5c.6 4-2.3 4.8-4 2.8L15.4 17H8.6l-2.4 2.8c-1.7 2-4.6 1.2-4-2.8l1.2-7.5c.6-3.5 1.6-6 4.6-6Z"
                                 />
                                 <path d="M6 10.5h4m-2-2v4M15 11.5h.2M18 9.5h.2" />
                             </svg>
@@ -90,20 +91,20 @@ const tabs = [
         type: "post",
         label: "作品",
         icon: "Collection",
-        placeholder: "搜索作品标题或作者昵称",
+        placeholder: "搜索用户的创作（文章、主题、百科等……）",
         examples: ["奇遇", "稻香村", "花间游", "白皮书"],
     },
     {
         type: "box",
         label: "魔盒",
         icon: "Box",
-        placeholder: "搜索魔盒的实体（作者、团队、铭牌、应用等……）",
+        placeholder: "搜索魔盒的实体（作者、团队、应用等……）",
         examples: ["宏库", "浮烟", "奇遇", "年度大事件"],
     },
     {
         type: "game",
         label: "游戏",
-        placeholder: "搜索游戏的实体（装备、成就、奇遇等……）",
+        placeholder: "搜索游戏的实体（物品、成就、奇遇等……）",
         examples: ["阴阳两界", "三山四海", "商阳指", "万花"],
     },
     {

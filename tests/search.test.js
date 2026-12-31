@@ -15,6 +15,9 @@ function loadSource(file, imports = {}, nodeEnv = process.env.NODE_ENV) {
         plugins: [require("@babel/plugin-transform-modules-commonjs")],
     });
     const exports = {};
+    if (script.includes('from "./gameRecords"')) {
+        imports["./gameRecords"] = loadSource("views/search/gameRecords.js", imports, nodeEnv);
+    }
     runInThisContext(`(function(require, exports, localStorage, process) { ${code}\n })`)(
         (id) => imports[id],
         exports,
@@ -818,6 +821,7 @@ test("游戏预览只显示有内容的组，完全匹配优先且保持同级�
 
 test("仅顶层全部和旧版启用置顶铭牌，魔盒保留独立铭牌筛选", () => {
     const { showNamespace } = loadSource("views/search/Index.vue", {
+        vue: { defineAsyncComponent: (loader) => loader },
         vuex: { mapState: () => ({}) },
         "@element-plus/icons-vue": {},
         "./sparkle": {},
@@ -1008,4 +1012,313 @@ test("魔盒五类同时启动，保留组内前三条，精确名称、UID 和�
     }
     const author = { value: "author", params: { scope: "author", keyword: "008" } };
     assert.equal(previewResult(author, { total: 1, list: [samples.author] }).exact, true);
+});
+
+test("综合搜索区分作者和主题，限制模型改写范围", async () => {
+    const { planSearch, analyze } = await import("../src/views/search/intent/plan.mjs");
+    const facts = analyze("浮烟以前写过哪些有关花间的攻略？");
+    const plan = planSearch(facts);
+    assert.equal(plan.author, "浮烟");
+    assert.equal(plan.keyword, "花间");
+    assert.equal(plan.type, "文章");
+    assert.deepEqual(planSearch(facts, { type: "论坛", keyword: "浮烟" }), plan);
+    const adventure = analyze("阴阳两界怎么做？");
+    assert.equal(planSearch(adventure).keyword, "阴阳两界");
+    assert.equal(planSearch(adventure, { type: "奇遇", keyword: "无关内容" }).keyword, "阴阳两界");
+});
+
+test("综合搜索按链接去重，优先精确命中并限制同类数量", () => {
+    const { bestCards } = loadSource("views/search/localPlan.js");
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+        title: "花间攻略" + i, url: "https://example.com/" + i, kind: "文章",
+    }));
+    const exact = { title: "花间", url: rows[0].url, kind: "百科" };
+    const cards = bestCards([...rows, exact, { ...exact, url: "javascript:void(0)" }], "花间");
+    assert.equal(cards[0], exact);
+    assert.equal(cards.length, 4);
+    assert.equal(new Set(cards.map((card) => card.url)).size, 4);
+});
+
+test("本地摘要仅使用已有卡片，模型输出无效时回退到首条资料", () => {
+    const { summaryChoices, composeSummary } = loadSource("views/search/localPlan.js");
+    const choices = summaryChoices([
+        { kind: "奇遇", title: "阴阳两界", detail: "江湖资历达到3万点" },
+        { kind: "成就", title: "阴阳两界", detail: "完成奇遇《阴阳两界》" },
+    ]);
+    assert.equal(composeSummary(choices, "99 伪造条件", ""), "奇遇「阴阳两界」：江湖资历达到3万点 [1]。");
+    assert.match(composeSummary(choices, "2", ""), /完成奇遇.*\[2\]/);
+});
+
+async function localResults(imports = {}) {
+    return loadSource("views/search/localResults.js", {
+        "./localPlan": loadSource("views/search/localPlan.js"),
+        "./query": loadSource("views/search/query.js"),
+        "./intent/dictionary.mjs": await import("../src/views/search/intent/dictionary.mjs"),
+        "./intent/lexicon.mjs": await import("../src/views/search/intent/lexicon.mjs"),
+        ...imports,
+    });
+}
+
+test("综合搜索将论坛类型与关键词分开，作者筛选使用 UID", async () => {
+    const { planSearch, analyze } = await import("../src/views/search/intent/plan.mjs");
+    const plan = (q, prediction) => planSearch(analyze(q), prediction);
+    const query = plan("浮烟写的南宫伯的帖子");
+    assert.equal(query.author, "浮烟");
+    assert.equal(query.keyword, "南宫伯");
+    assert.deepEqual(query.queries, [{ type: "post", scope: "forum", category: "" }]);
+    assert.deepEqual(plan("浮烟发的关于南宫伯的帖子"), query);
+    assert.equal(plan("浮烟写的南宫伯的回帖").queries[0].category, "回帖");
+    assert.equal(plan("南宫伯的帖子").keyword, "南宫伯");
+    assert.equal(plan("南宫伯的帖子").author, "");
+    assert.equal(plan("浮烟写的南宫伯的帖子", { type: "论坛", keyword: "南宫" }).keyword, "南宫伯");
+    const calls = [];
+    const { retrieve } = await localResults({
+        "@/service/box-search": { searchBox: async () => ({ list: [{ ID: 8, display_name: "浮烟" }] }) },
+        "@/utils/game-client": { getClientRoot: () => "https://www.jx3box.com/" },
+        "@jx3box/jx3box-common/js/utils": { authorLink: () => "/author/8" },
+        "@/service/search": { getWorks: async (params) => {
+            calls.push(params);
+            return { list: [{ title: "含南宫伯的标题", label: "论坛", link: "community/topic/639" }] };
+        } },
+    });
+    const { signal } = new AbortController();
+    const result = await retrieve(query, signal);
+    assert.deepEqual(calls, [{ q: "南宫伯", client: "std", scope: "forum", filter_author: "8", signal }]);
+    assert.equal(result.cards[0].kind, "论坛");
+    assert.equal(result.failed, false);
+});
+
+test("意图类型只映射到可用的作品、魔盒、游戏及旧版入口", async () => {
+    const { routes, synonyms } = await import("../src/views/search/intent/dictionary.mjs");
+    const { gameEntities } = loadSource("views/search/query.js");
+    const { boxTypes } = loadSource("service/box-search.js", { "./search": {} });
+    const byTab = (tab) =>
+        new Set(
+            Object.values(routes)
+                .filter((x) => x.type === tab)
+                .map((x) => x.scope)
+                .filter(Boolean)
+        );
+    assert.deepEqual(byTab("game"), new Set(gameEntities("std").map((x) => x.value)));
+    assert.deepEqual(byTab("box"), new Set(Object.keys(boxTypes)));
+    assert.deepEqual(
+        byTab("post"),
+        new Set([
+            "article",
+            "wiki",
+            "forum",
+            "appearance",
+            "exam",
+            "fun",
+            "collection",
+            "pz",
+            "dbm",
+            "battle",
+            "legacy",
+        ])
+    );
+    for (const { type, scope } of Object.values(routes)) {
+        const query = readSearch("?type=" + type + "&scope=" + scope);
+        assert.equal(query.type, type);
+        assert.equal(query.scope, scope);
+    }
+    for (const key of Object.keys(synonyms)) assert.ok(Object.hasOwn(routes, key));
+});
+
+test("只查作者的宏时用昵称和宏库分类，明确主题则保留原词，作者丢失或重名不放宽", async () => {
+    const { planSearch, analyze } = await import("../src/views/search/intent/plan.mjs");
+    const calls = [];
+    let list = [{ ID: 8, display_name: "浮烟" }];
+    const { retrieve } = await localResults({
+        "@/service/box-search": { searchBox: async () => ({ list }) },
+        "@/utils/game-client": { getClientRoot: () => "https://www.jx3box.com/" },
+        "@jx3box/jx3box-common/js/utils": { authorLink: (id) => "/author/" + id },
+        "@/service/search": {
+            getWorks: async (params) => {
+                calls.push(params);
+                return { list: [{ title: "十八手莫问", label: "文章", link: "macro/1234" }] };
+            },
+        },
+    });
+    const { signal } = new AbortController();
+    const search = (q) => retrieve(planSearch(analyze(q)), signal);
+    await search("浮烟写过哪些宏");
+    await search("UID 8的冰心宏");
+    await search("浮烟回复过的南宫伯的帖子");
+    assert.deepEqual(
+        calls.map((x) => [x.q, x.filter_author, x.filter_category]),
+        [
+            ["浮烟", "8", "宏库"],
+            ["冰心", "8", "宏库"],
+            ["南宫伯", "8", "回帖"],
+        ]
+    );
+    list = [{ ID: 8, display_name: "浮烟说" }];
+    assert.equal((await search("浮烟写过哪些宏")).missing, "author");
+    list = [8, 9].map((ID) => ({ ID, display_name: "浮烟" }));
+    assert.equal((await search("浮烟写过哪些宏")).missing, "ambiguous");
+    assert.equal(calls.length, 3);
+});
+
+test("时间筛选以北京时间划分自然年，跨页只收录指定年份，结果不完整时有标记", async () => {
+    const { planSearch, analyze } = await import("../src/views/search/intent/plan.mjs");
+    const calls = [];
+    const { retrieve, timeWindow } = await localResults({
+        "@/utils/game-client": { getClientRoot: () => "https://www.jx3box.com/" },
+        "@/service/search": {
+            getWorks: async (params, page) => {
+                calls.push(params);
+                const updated_at = page === 3 ? "2024-12-31T15:59:59Z" : "2024-12-31T16:00:00Z";
+                return { total: 8, per: 1, list: [{ title: "花间攻略", updated_at, link: "bps/" + page }] };
+            },
+        },
+    });
+    const now = Date.parse("2024-12-31T16:10:00Z");
+    const window = timeWindow({ year: "last" }, now);
+    assert.deepEqual(window, {
+        start: Date.parse("2023-12-31T16:00:00Z") / 1000,
+        end: Date.parse("2024-12-31T16:00:00Z") / 1000,
+    });
+    assert.deepEqual(timeWindow({ days: 7 }, now), { start: now / 1000 - 7 * 86400 });
+    const result = await retrieve(planSearch(analyze("2024年的花间攻略")), new AbortController().signal);
+    assert.equal(result.partial, true);
+    assert.equal(calls.length, 5);
+    assert.equal(calls[0].filter_start_time, window.start);
+    assert.deepEqual(
+        result.cards.map((x) => x.url),
+        ["https://www.jx3box.com/bps/3"]
+    );
+});
+
+test("综合搜索精确技能 ID 无有效匹配时重试原名，详情链接保留端别和等级", async () => {
+    const { planSearch, analyze } = await import("../src/views/search/intent/plan.mjs");
+    const calls = [];
+    const { retrieve } = await localResults({
+        "@/utils/game-client": { getClientRoot: () => "https://www.jx3box.com/" },
+        "@jx3box/jx3box-common/js/utils": { extractTextContent: () => [] },
+        "@/service/database-search": {
+            searchDatabase: async ({ keyword }) => {
+                calls.push(keyword);
+                return {
+                    list: [{ Name: calls.length === 1 ? "同名变体" : "商阳指", SkillID: 180, Level: 0, is_mobile: 0 }],
+                };
+            },
+        },
+    });
+    const result = await retrieve(planSearch(analyze("商阳指")), new AbortController().signal);
+    assert.deepEqual(calls, ["180", "商阳指"]);
+    assert.match(result.cards[0].url, /query=180&level=0&is_mobile=0/);
+});
+
+test("单个来源失败仍返回其他卡片，取消查询时不再发起检索", async () => {
+    const { planSearch, analyze } = await import("../src/views/search/intent/plan.mjs");
+    const calls = [];
+    const { retrieve } = await localResults({
+        "@/utils/common": { getPostLink: (kind, id) => "https://www.jx3box.com/" + kind + "/" + id },
+        "@/service/search": {
+            getGameResults: async ({ kind }) => {
+                calls.push(kind);
+                return { list: [{ dwID: 3, szName: "阴阳两界", szFront: "前置" }] };
+            },
+            getWorks: async ({ scope }) => {
+                calls.push(scope);
+                if (scope === "wiki") throw Error("服务离线");
+                return { list: [] };
+            },
+        },
+    });
+    const controller = new AbortController();
+    const query = planSearch(analyze("阴阳两界怎么触发"));
+    const result = await retrieve(query, controller.signal);
+    assert.equal(result.cards[0].url, "https://www.jx3box.com/adventure/3");
+    assert.equal(result.failed, true);
+    controller.abort();
+    await assert.rejects(retrieve(query, controller.signal), { name: "AbortError" });
+    assert.deepEqual(calls, ["adventure", "wiki", "article"]);
+});
+
+test("心法俗称仅在无命中时重试一次，失败时不切换到无关接口", async () => {
+    const { planSearch, analyze } = await import("../src/views/search/intent/plan.mjs");
+    const calls = [];
+    const { retrieve } = await localResults({
+        "@/service/search": {
+            getWorks: async (params) => {
+                calls.push(params.q);
+                return { list: [] };
+            },
+        },
+    });
+    await retrieve(planSearch(analyze("奶花攻略")), new AbortController().signal);
+    assert.deepEqual(calls, ["奶花", "离经易道"]);
+});
+
+test("模型试运行失败保留旧版，切换成功才清理专属缓存，拒绝损坏的文件", async (t) => {
+    // 用小文件模拟 OPFS，写入关闭前保留原始内容。
+    function directory(entries = new Map()) {
+        const get = (name, options, create) => {
+            if (!entries.has(name) && options?.create) entries.set(name, create());
+            if (!entries.has(name)) throw new DOMException(name, "NotFoundError");
+            return entries.get(name);
+        };
+        return {
+            kind: "directory",
+            entries: () => entries.entries(),
+            removeEntry: async (name) => entries.delete(name),
+            getDirectoryHandle: async (name, opts) => get(name, opts, () => directory()),
+            getFileHandle: async (name, opts) => get(name, opts, () => {
+                let file = new Blob();
+                return {
+                    getFile: async () => file,
+                    createWritable: async () => {
+                        const chunks = [];
+                        return new WritableStream({
+                            write: (chunk) => chunks.push(chunk),
+                            close: () => { file = new Blob(chunks); },
+                        });
+                    },
+                };
+            }),
+        };
+    }
+    const digest = require("node:crypto").createHash("sha256").update("abc").digest("hex");
+    const legacyModel = { version: "v1", files: [["test", 3, digest]], dtype: "q4" };
+    const { activateModel } = loadSource("views/search/localModelStore.js", {
+        "./localModelConfig": { legacyModel },
+    });
+    const root = directory();
+    const original = "jx3box-qwen-q4-22942cb7";
+    await root.getDirectoryHandle("unrelated", { create: true });
+    const old = await root.getDirectoryHandle(original, { create: true });
+    const file = await old.getFileHandle("test", { create: true });
+    await new Blob(["abc"]).stream().pipeTo(await file.createWritable());
+    const initialize = async (model) => model.version;
+    assert.equal(await activateModel(root, legacyModel, initialize), "v1");
+    const target = { ...legacyModel, version: "v2" };
+    {
+        t.mock.method(console, "warn", () => {});
+        assert.equal(await activateModel(root, target, async (model) => {
+            if (model.version === "v2") throw new Error("试运行失败");
+            return model.version;
+        }), "v1");
+        assert.equal(await root.getDirectoryHandle(original), old);
+        await assert.rejects(root.getDirectoryHandle("jx3box-search-model-v2"), { name: "NotFoundError" });
+    }
+    assert.equal(await activateModel(root, target, async (model) => {
+        assert.equal(await root.getDirectoryHandle(original), old);
+        return model.version;
+    }), "v2");
+    await assert.rejects(root.getDirectoryHandle(original), { name: "NotFoundError" });
+    assert.ok(await root.getDirectoryHandle("unrelated"));
+    const current = await root.getDirectoryHandle("jx3box-search-model-v2");
+    const corrupt = await current.getFileHandle("test");
+    await new Blob(["bad"]).stream().pipeTo(await corrupt.createWritable());
+    const location = Object.getOwnPropertyDescriptor(globalThis, "location");
+    try {
+        globalThis.location = { origin: "http://localhost" };
+        t.mock.method(globalThis, "fetch", async () => new Response("bad"));
+        await assert.rejects(activateModel(root, { ...target, baseUrl: "/test/" }, initialize), /模型文件校验失败/);
+    } finally {
+        if (location) Object.defineProperty(globalThis, "location", location);
+        else delete globalThis.location;
+    }
 });

@@ -15,7 +15,7 @@
 
 <script>
 import { iconLink } from "@jx3box/jx3box-common/js/utils";
-import { getClientRoot } from "@/utils/game-client";
+import { databaseLink, skillDevice } from "./gameRecords";
 import GameCard from "./GameCard.vue";
 
 function text(value) {
@@ -47,14 +47,10 @@ export default {
             return this.item[this.entity.idField];
         },
         mobile() {
-            const value = this.item.is_mobile;
-            return this.entity.value === "skill" && [0, 1, "0", "1"].includes(value) ? Number(value) : null;
+            return skillDevice(this.entity, this.item);
         },
         href() {
-            const params = new URLSearchParams({ type: this.entity.value, client: this.client, query: this.id });
-            if (this.item.Level != null) params.set("level", this.item.Level);
-            if (this.mobile != null) params.set("is_mobile", this.mobile);
-            return getClientRoot(this.client) + "app/database?" + params;
+            return databaseLink(this.entity, this.item, this.client);
         },
         images() {
             const images = [];
