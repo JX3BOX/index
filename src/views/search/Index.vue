@@ -216,10 +216,10 @@ export default {
         syncLocation() {
             const { q, type, scope } = readSearch(location.search, this.siteClient);
             const url = new URL(location.href);
-            const invalidGameScope = type === "game" && url.searchParams.has("scope") && scope !== url.searchParams.get("scope");
-            if (invalidGameScope || url.searchParams.has("game_client")) {
-                if (invalidGameScope && scope) url.searchParams.set("scope", scope);
-                else if (invalidGameScope) url.searchParams.delete("scope");
+            const invalidScope = ["game", "box"].includes(type) && url.searchParams.has("scope") && scope !== url.searchParams.get("scope");
+            if (invalidScope || url.searchParams.has("game_client")) {
+                if (invalidScope && scope) url.searchParams.set("scope", scope);
+                else if (invalidScope) url.searchParams.delete("scope");
                 url.searchParams.delete("game_client");
                 window.history.replaceState(window.history.state, "", url);
             }

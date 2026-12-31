@@ -91,7 +91,6 @@
 <script>
 import { Clock, Loading } from "@element-plus/icons-vue";
 import { showAvatar } from "@jx3box/jx3box-common/js/utils";
-import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
 
 export default {
     name: "VoteOptions",
@@ -129,10 +128,10 @@ export default {
             return this.total ? (Number(item.amount || 0) / this.total) * 100 + "%" : "0%";
         },
         postLink(item) {
-            return item.content ? `${JX3BOX.__Root}community/${item.content}` : "";
+            return item.content ? `${this.$store.getters.siteRoot}community/${item.content}` : "";
         },
         authorLink(item) {
-            return item.user_info?.id ? `${JX3BOX.__Root}author/${item.user_info.id}` : "";
+            return item.user_info?.id ? `${this.$store.getters.siteRoot}author/${item.user_info.id}` : "";
         },
     },
 };

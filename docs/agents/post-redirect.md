@@ -7,7 +7,7 @@
 相关文件：
 
 - `vue.config.js`：声明多页面入口，构建产物为 `post/index.html`。
-- `src/pages/post.js`：创建 Vue 应用并挂载 `src/views/post/Index.vue`。
+- `src/pages/post.js`：创建 Vue 应用、安装共享 store 并挂载 `src/views/post/Index.vue`。
 - `src/views/post/Index.vue`：查询作品并执行跳转。
 - `src/service/cms.js`：提供作品详情接口 `GET /api/cms/post/:id`。
 - `src/utils/common.js`：根据作品类型、ID 和客户端线路生成最终地址。
@@ -61,15 +61,13 @@ GET /api/cms/post/:id
 
 ## 最终地址生成
 
-`getPostLink(type, id, client)` 分两步生成地址：
+`getPostLink(type, id, client, siteClient)` 分两步生成地址：
 
 1. 公共包 `getLink(type, id)` 根据内容类型生成站内路径；不同类型可能对应 `/:type/:id`、`/:type/view/:id` 等不同结构。
 2. 根据 `client` 添加站点根域名：
-   - `std` 使用 `JX3BOX.__Root`；
-   - `origin` 使用 `JX3BOX.__OriginRoot`；
-   - `all` 使用当前页面的 `location.origin`。
-
-调用方未传 `client` 时默认使用 `std`。
+   - 正式服 `std` 和无界 `wujie` 使用 `JX3BOX.__Root`。
+   - 怀旧服 `origin` 使用 `JX3BOX.__OriginRoot`。
+   - 全端 `all` 或未标注客户端时，使用当前站点的 `store.state.client`。
 
 ## 页面表现与边界
 
@@ -77,12 +75,12 @@ GET /api/cms/post/:id
 - 当前没有 loading、错误提示或兜底跳转。
 - ID 缺失或非法时不会发起请求，也不会提示错误。
 - 接口请求失败、响应缺少 `data`，或作品字段不完整时没有显式处理；请求失败会停留在空白页，字段缺失还可能在后续取值或拼接地址时报错。
-- `client` 若不是 `std`、`origin`、`all` 之一，地址前缀映射不到值。后续扩展客户端枚举时，需要同步检查 `src/utils/common.js`。
+- 客户端与根地址映射由 `src/utils/game-client.js` 的 `getClientRoot()` 维护。
 
 ## 修改时的核对清单
 
 - 不要把该入口当作详情渲染页；它的核心职责只有“解析 ID、查真实类型、兼容历史数据、跳转”。
 - 调整规则时保持 `migration` 的优先级高于 `post_type === "post"`。
 - 新增作品类型时，确认公共包 `getLink()` 已能生成该类型的正确路径。
-- 新增客户端线路时，同时补充 `getPostLink()` 的域名映射。
+- 新增客户端线路时，同时补充 `getClientRoot()` 的域名映射。
 - 若增加异常态，至少覆盖非法 ID、接口失败、空响应和未知客户端，避免无限空白。

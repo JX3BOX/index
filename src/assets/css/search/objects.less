@@ -27,14 +27,6 @@
         padding: 16px 4px;
     }
 }
-.m-search-partial {
-    color: var(--muted);
-    font-size: 14px;
-    padding-top: 18px;
-    button {
-        color: @v4primary;
-    }
-}
 .m-search-object {
     display: flex;
     align-items: center;
@@ -60,13 +52,28 @@
         border-radius: inherit;
         object-fit: cover;
     }
+    &.is-namespace .u-art {
+        background: #f3f4f6;
+        color: #8992a1;
+    }
+    .u-namespace-title {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        overflow-wrap: anywhere;
+        .u-tag {
+            display: inline-block;
+            box-sizing: border-box;
+            max-width: 100%;
+        }
+    }
     &.is-team .u-art {
         background: #e3f6f3;
         color: #238374;
         border-radius: 50%;
     }
-    &.is-race .u-art,
-    &.is-score .u-art {
+    &.is-event .u-art {
         background: #fff4dc;
         color: #b17920;
     }

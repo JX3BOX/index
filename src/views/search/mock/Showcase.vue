@@ -62,6 +62,7 @@
 <script>
 import { ArrowRight } from "@element-plus/icons-vue";
 import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
+import { getClientRoot } from "@/utils/game-client";
 import Namespace from "../Namespace.vue";
 import ContentResults from "../All.vue";
 import BoxResults from "../Box.vue";
@@ -74,7 +75,6 @@ import GamePreview from "./GamePreview.vue";
 import { contentPreview, featured, workScopes } from "./content";
 import { examples, destination } from "./game";
 
-const rank = destination("/rank/#/luoyangzhizhan/rank");
 const objects = [
     {
         kind: "author",
@@ -83,21 +83,19 @@ const objects = [
         user_avatar: "https://cdn.jx3box.com/upload/avatar/2026/7/3/8_6095228.png",
     },
     { kind: "team", title: "赤繁", desc: "天鹅坪", url: destination("/team/org/98"), badge: "旗舰" },
+    { kind: "namespace", key: "奇遇", desc: "茗伊奇遇查询", url: "https://剑网3.com/奇遇" },
     {
         kind: "app",
-        title: "宏库",
-        desc: "按门派和心法查找、分享玩家发布的宏。",
-        url: destination("/macro/"),
-        image: jx3box.__cdn + "logo/logo-dark/macro.svg",
-        badge: "云端宏",
+        title: "奇遇大全",
+        url: "/adventure",
+        image: jx3box.__cdn + "logo/logo-light/adventure.svg",
     },
-    { kind: "race", title: "苍生铸世 · 洛阳之战", desc: "秘境百强", url: rank },
     {
-        kind: "score",
-        title: "洛阳之战 · 全服首领榜",
-        desc: "查看团队名次、达成时间和战斗耗时。",
-        url: rank,
-        badge: "团队成绩",
+        kind: "event",
+        title: "JBSCI期刊 · 2024年",
+        desc: "魔盒活动 · 历年期刊",
+        url: "/event/jbsci/#/?tab=articles&year=2024",
+        image: jx3box.__cdn + "design/cover/cover_event/jbsci0_ce.jpg",
     },
 ];
 
@@ -107,7 +105,15 @@ export default {
     props: { showNamespace: Boolean, query: { type: Object, required: true } },
     emits: ["navigate"],
     data() {
-        return { objects, workScopes, featured, adventure: examples.阴阳两界, scope: "" };
+        return { workScopes, featured, adventure: examples.阴阳两界, scope: "" };
+    },
+    computed: {
+        objects() {
+            return objects.map((item) => ["app", "event"].includes(item.kind)
+                ? { ...item, url: new URL(item.url, getClientRoot(this.query.client)).href }
+                : item
+            );
+        },
     },
     watch: {
         query() {

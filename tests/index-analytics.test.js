@@ -9,6 +9,7 @@ const code = transformSync(source, {
     plugins: [require("@babel/plugin-transform-modules-commonjs")],
 }).code;
 const calls = {};
+const store = { getters: { siteRoot: "https://www.jx3box.com/" } };
 const record =
     (name, result = {}) =>
     (options) => {
@@ -24,7 +25,8 @@ vm.runInThisContext(`(function(require,module,exports,process){${code}\n})`)(
         if (name.endsWith("data/jx3box.json")) return { __cms: "https://cms.jx3box.com" };
         if (name.endsWith("js/utils")) return { getTokenFromUrl: () => "" };
         if (name.endsWith("js/analytics.js")) return common;
-        if (name === "./game-client") return { resolveGameClient: () => "std" };
+        if (name === "@/store") return store;
+        if (name === "./game-client") return { isClientPreview: (runtime) => runtime.location.hostname === "localhost" };
         if (name === "@jx3box/jx3box-common/js/page-tracking.js")
             return {
                 DEFAULT_LAYOUT_VERSION: "web-v1",
@@ -39,7 +41,7 @@ vm.runInThisContext(`(function(require,module,exports,process){${code}\n})`)(
 );
 (async () => {
     const runtime = {
-        location: { search: "" },
+        location: { hostname: "localhost", search: "?client=origin" },
         navigator: { userAgent: "iPhone", platform: "iPhone" },
         localStorage: {
             getItem() {
@@ -49,6 +51,11 @@ vm.runInThisContext(`(function(require,module,exports,process){${code}\n})`)(
     };
     const router = { currentRoute: { value: { meta: { analytics: { layout_version: "index-home-v2" } } } } };
     const result = moduleObject.exports.createIndexPageTracking(router, { runtime });
+    assert.equal(calls.tracker.getDomain(), "www.jx3box.com", "本地统计使用 Vuex 站点根地址，忽略网址中的旧客户端");
+    store.getters.siteRoot = "https://origin.jx3box.com/";
+    assert.equal(calls.tracker.getDomain(), "origin.jx3box.com");
+    runtime.location.hostname = "www.jx3box.com";
+    assert.equal(calls.tracker.getDomain(), "www.jx3box.com", "线上保留实际注册域名");
     assert.equal(calls.tracker.getLayoutVersion(), "index-home-v2");
     assert.equal(calls.tracker.router, router);
     router.currentRoute.value = { meta: {} };

@@ -776,7 +776,7 @@ test("Buff 卡片按真实周期计算时长，保留零等级并忽略缺失时
 });
 
 test("游戏预览同时发起各分类，慢请求和错误独立，取消后不再发布旧结果", async () => {
-    const { runPreview } = loadSource("views/search/gamePreview.js");
+    const { runPreview } = loadSource("views/search/preview.js");
     const started = [];
     const rows = [];
     let release;
@@ -804,16 +804,15 @@ test("游戏预览同时发起各分类，慢请求和错误独立，取消后�
 });
 
 test("游戏预览只显示有内容的组，完全匹配优先且保持同级顺序", () => {
-    const { previewResult } = loadSource("views/search/gamePreview.js");
+    const { previewResult } = loadSource("views/search/preview.js");
     const group = { value: "exterior", params: { keyword: "心" } };
     const list = ["甲心", "乙心", "丙心", "心"].map((name) => ({ name }));
     const row = previewResult(group, { list, total: 4, nextCursor: "next" });
     assert.deepEqual(row.items.map((x) => x.name), ["心", "甲心", "乙心"]);
     assert.equal(row.total, null);
     assert.equal(row.exact, true);
-    const game = loadSource("views/search/Game.vue", {
-        "./query": {}, "./gamePreview": {}, "@element-plus/icons-vue": {},
-        "@/service/search": {}, "@/service/pvx-search": {}, "@/service/database-search": {},
+    const game = loadSource("views/search/PreviewGroups.vue", {
+        "./preview": {}, "@element-plus/icons-vue": {},
     }).default;
     const groups = ["a", "b", "c", "d", "e"].map((value) => ({ value }));
     const a = { items: list, exact: false };
@@ -822,7 +821,7 @@ test("游戏预览只显示有内容的组，完全匹配优先且保持同级�
     assert.deepEqual(game.computed.visible.call({ groups, results }), [row, a, b]);
 });
 
-test("仅顶层全部和旧版启用铭牌，魔盒旧铭牌筛选回退全部", () => {
+test("仅顶层全部和旧版启用置顶铭牌，魔盒保留独立铭牌筛选", () => {
     const { showNamespace } = loadSource("views/search/Index.vue", {
         vuex: { mapState: () => ({}) },
         "@element-plus/icons-vue": {},
@@ -830,7 +829,7 @@ test("仅顶层全部和旧版启用铭牌，魔盒旧铭牌筛选回退全部",
     }, "production").default.computed;
     for (const type of ["all", "classic"]) assert.equal(showNamespace.call({ type }), true);
     for (const type of ["game", "post", "box", "wiki", "google"]) assert.equal(showNamespace.call({ type }), false);
-    assert.equal(readSearch("?type=box&scope=namespace").scope, "");
+    assert.equal(readSearch("?type=box&scope=namespace").scope, "namespace");
 });
 
 test("铭牌离开栏目后忽略迟到响应，样例不查询真实铭牌", async () => {
@@ -856,4 +855,162 @@ test("铭牌离开栏目后忽略迟到响应，样例不查询真实铭牌", as
     await component.created.call(ctx);
     assert.equal(ctx.record, ctx.example);
     assert.equal(requests, 1);
+});
+
+test("魔盒铭牌按公开名称查询，跨页精确优先、去重并保留短链接", async () => {
+    const calls = [];
+    const { searchBox, boxTypes } = loadSource("service/box-search.js", {
+        "./search": {},
+        "@jx3box/jx3box-common/js/api": {
+            $cms: () => ({
+                get: async (path, { params }) => {
+                    calls.push([path, params]);
+                    const list = params.page === 1
+                        ? Array.from({ length: 10 }, (_, i) => ({ key: "奇遇" + i }))
+                        : [{ key: "奇遇", desc: "查询" }, { key: "奇遇0" }];
+                    return { data: { data: { list, pages: 2 } } };
+                },
+            }),
+        },
+    });
+    assert.deepEqual(Object.keys(boxTypes), ["author", "team", "namespace", "app", "event"]);
+    const params = { scope: "namespace", keyword: "奇遇" };
+    const first = await searchBox(params, 1);
+    assert.deepEqual(calls[0], ["/api/cms/namespace", { key: "奇遇", sort: "updated", page: 1, per: 100 }]);
+    assert.equal(first.list[0].url, "https://剑网3.com/" + encodeURIComponent("奇遇"));
+    assert.equal(first.list[0].kind, "namespace");
+    assert.equal(first.list[0].key, "奇遇");
+    assert.equal(first.list[0].desc, "查询");
+    assert.equal(first.list[1].desc, "");
+    assert.equal(first.total, 11);
+    assert.equal(first.list.length, 10);
+    assert.deepEqual((await searchBox(params, 2)).list.map((item) => item.key), ["奇遇9"]);
+});
+
+function applicationSearch(entries) {
+    return loadSource("service/box-search.js", {
+        "./search": {},
+        "@jx3box/jx3box-ui/src/header/box-menu": { loadBoxMenu: async (fallback) => entries || fallback },
+        "@jx3box/jx3box-ui/assets/data/box.json": [{ name: "在线配装", abbr: "配 装", img: "pz.png", href: "/pz/" }],
+        "@jx3box/jx3box-common/data/jx3box.json": { __cdn: "https://cdn.jx3box.com/" },
+        "@/utils/game-client": { getClientRoot: (client) => "https://" + client + ".jx3box.com/" },
+    }).searchBox;
+}
+
+test("应用按公共头客户端、全名、简称过滤，去重保留同名不同目标", async () => {
+    const entry = { label: "技改历史", uuid: "changelog", img: "changelog.svg", href: "/bps/changelog", abbr: "PVE技改" };
+    const search = applicationSearch([
+        { ...entry, href: "/not-public", status: 0 },
+        { ...entry, href: "/private", pro_only: true },
+        { ...entry, href: "javascript:void(0)" },
+        { ...entry, href: "/std", client: ["std"] },
+        { ...entry, client: " STD, ORIGIN " },
+        { ...entry, href: "/bps/changelog/" },
+        { ...entry, href: "/pvp/changelog", abbr: "PVP技改", client: [] },
+    ]);
+    const args = { scope: "app", client: "origin", keyword: "技改历史" };
+    const result = await search(args, 1);
+    assert.deepEqual(result.list.map((item) => item.desc), ["PVE技改", "PVP技改"]);
+    const abbreviated = await search({ ...args, keyword: "pvp 技改" }, 1);
+    assert.equal(abbreviated.total, 1);
+    assert.equal(abbreviated.list[0].url, "https://origin.jx3box.com/pvp/changelog");
+    assert.equal(abbreviated.list[0].image, "https://cdn.jx3box.com/logo/logo-light/changelog.svg");
+    assert.equal((await search({ ...args, keyword: "changelog" }, 1)).list[0].desc, "changelog");
+});
+
+test("应用列表支持精确优先、分页、空态和内置菜单回退", async () => {
+    const entries = Array.from({ length: 10 }, (_, i) => ({ label: "配装" + i, href: "/pz/" + i }));
+    const search = applicationSearch([...entries, { label: "配装", href: "/pz" }]);
+    const params = { scope: "app", client: "std", keyword: "配装" };
+    const first = await search(params, 1);
+    assert.equal(first.total, 11);
+    assert.equal(first.list[0].title, "配装");
+    assert.equal((await search(params, 2)).list[0].title, "配装9");
+    assert.equal((await search({ ...params, keyword: "无结果" }, 1)).total, 0);
+    const fallback = await applicationSearch()(params, 1);
+    assert.equal(fallback.list[0].image, "https://cdn.jx3box.com/logo/logo-light/pz.svg");
+});
+
+test("魔盒旧赛事链接兼容活动，其他顶层不启用活动筛选", () => {
+    assert.equal(readSearch("?type=box&scope=race").scope, "event");
+    assert.equal(readSearch("?type=game&scope=event").scope, "");
+    const query = { type: "box", scope: "race", q: "期刊", client: "origin" };
+    const url = new URL(searchUrl("http://localhost/search/", query));
+    assert.equal(url.searchParams.get("scope"), "event");
+    assert.equal(url.searchParams.get("client"), "origin");
+});
+
+test("活动复用公开目录与专题年份，保留同名不同届次、预告、分页和精确年份跳转", async () => {
+    const calls = [];
+    const entries = [
+        { name: "JBSCI期刊", link: "/event/jbsci" },
+        { name: "年度大事件", link: "/event/bigbang" },
+        { name: "剑三萌宠节", status: 0, tags: ["2027起"] },
+        ...Array.from({ length: 10 }, (_, i) => ({ name: "同名", link: "/rank/", group: i + "月" })),
+    ].map((row, id) => ({ id, start_time: "2025-12-31T16:00:00.000Z", poster: "/a.png", ...row }));
+    const { searchEvents } = loadSource("service/event-search.js", {
+        "@/utils/game-client": { getClientRoot: (c) => "https://" + c + ".jx3box.com/" },
+        "@jx3box/jx3box-common/data/jx3box.json": { __cdn: "https://cdn.jx3box.com/" },
+        "@jx3box/jx3box-common/js/api": {
+            $cms: () => ({
+                async get(path, { params }) {
+                    calls.push(path);
+                    let data;
+                    if (path === "/api/cms/pvx/event") {
+                        assert.equal(params._no_page, 1);
+                        data = { list: entries };
+                    } else if (path === "/api/cms/topic") {
+                        assert.equal(params.type, "jbsci");
+                        data = ["2023SCI", "2023SCI", "2025SCI", "slider"].map((subtype) => ({ subtype }));
+                    } else if (path === "/api/cms/menu-group/bigbang_data") {
+                        data = { menus: [{ year: "2024" }] };
+                    }
+                    return { data: { data } };
+                },
+            }),
+        },
+    });
+    const search = (keyword, page = 1) => searchEvents({ keyword, client: "origin" }, page);
+    assert.equal((await search("期刊")).total, 2);
+    assert.equal((await search("2023年期刊")).list[0].url, "https://origin.jx3box.com/event/jbsci/#/?tab=articles&year=2023");
+    assert.equal((await search("2024年度大事件")).list[0].url, "https://origin.jx3box.com/event/bigbang/#/?year=2024");
+    assert.equal((await search("2027")).list[0].url, "https://origin.jx3box.com/event");
+    assert.equal((await search("2026")).total, 10);
+    assert.equal((await search("不存在")).total, 0);
+    const results = [...(await search("活动")).list, ...(await search("活动", 2)).list];
+    assert.equal(new Set(results.map((item) => item.rowKey)).size, 14);
+    assert.equal(results[0].image, "https://cdn.jx3box.com/a.png");
+    assert.equal(calls.length, 3);
+});
+
+test("魔盒五类同时启动，保留组内前三条，精确名称、UID 和应用简称优先", async () => {
+    const { previewResult, runPreview } = loadSource("views/search/preview.js");
+    const started = [];
+    const rows = [];
+    const samples = {
+        author: { display_name: "浮烟", ID: 8 },
+        team: { title: "浮烟" },
+        namespace: { key: "浮烟" },
+        app: { title: "应用", exact: true },
+        event: { title: "浮烟" },
+    };
+    const groups = Object.entries(samples).map(([value, item]) => ({
+        value,
+        params: { scope: value, keyword: "浮烟" },
+        request({ scope }) {
+            started.push(scope);
+            return { total: 4, list: [{}, {}, {}, item] };
+        },
+    }));
+    runPreview(groups, (result) => rows.push(result));
+    assert.deepEqual(started, Object.keys(samples));
+    await Promise.resolve();
+    assert.equal(rows.length, 5);
+    for (const row of rows) {
+        assert.equal(row.exact, true);
+        assert.equal(row.items.length, 3);
+        assert.equal(row.items[0], samples[row.value]);
+    }
+    const author = { value: "author", params: { scope: "author", keyword: "008" } };
+    assert.equal(previewResult(author, { total: 1, list: [samples.author] }).exact, true);
 });

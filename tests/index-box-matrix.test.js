@@ -72,6 +72,9 @@ function createMatrix() {
         $notify: (payload) => notifications.push(payload),
     };
     Object.assign(matrix, component.methods);
+    Object.defineProperty(matrix, "client", {
+        get: () => component.computed.client.call(matrix),
+    });
     Object.defineProperty(matrix, "custom", {
         get: () => component.computed.custom.call(matrix),
     });
@@ -90,6 +93,14 @@ function createMatrix() {
     ];
 
     const { matrix, notifications, storage } = createMatrix();
+
+    const clients = ["std", "origin", "all"].map((client) => ({ client, uuid: client, status: true }));
+    for (const client of ["std", "origin"]) {
+        matrix.$store.state.client = client;
+        matrix.buildRawData(clients);
+        matrix.buildData({ order: ["std", "origin", "all"] });
+        assert.deepStrictEqual(Array.from(matrix.order), [client, "all"], "客户端过滤和恢复自定义排列都应跟随 Vuex");
+    }
 
     const preview = { uuid: "preview", client: "all", status: true, is_dev: true, href: "/face/?a=1#/view" };
     const withDev = [...defaults, preview, { ...preview, uuid: "premium", pro_only: true }];

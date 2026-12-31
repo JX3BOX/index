@@ -34,6 +34,7 @@ export function gameEntities(client) {
 }
 
 function availableScope(type, scope, client) {
+    if (type === "box" && scope === "race") return "event";
     if (type === "game" && scope === "equip") return "item";
     if (type === "game" && gameEntities(client).some((kind) => kind.value === scope)) return scope;
     return scopes[type]?.includes(scope) ? scope : "";
@@ -42,7 +43,7 @@ function availableScope(type, scope, client) {
 const scopes = {
     all: [],
     post: ["article", "topic", "reply", "macro", "wiki", "collection", "pvx", "exam"],
-    box: ["author", "team", "app", "race"],
+    box: ["author", "team", "namespace", "app", "event"],
     game: [],
     classic: [],
     wiki: [],
@@ -79,7 +80,7 @@ export function searchUrl(href, { q, type, scope, client: requested, mock }, sit
     else params.delete("q");
     if (type !== "all") params.set("type", type);
     else params.delete("type");
-    if (scope && type === "game") scope = availableScope(type, scope, client);
+    if (scope && (type === "game" || type === "box")) scope = availableScope(type, scope, client);
     if (scope) params.set("scope", scope);
     else params.delete("scope");
     params.delete("game_client");

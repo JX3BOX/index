@@ -589,6 +589,43 @@
         }
     }
 }
+.m-search-box,
+.m-search-game {
+    .m-search-toolbar {
+        container-type: inline-size;
+    }
+    .m-search-scopes {
+        display: grid;
+        width: 100%;
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+        button {
+            padding: 0 4px;
+        }
+    }
+    @container (max-width: 705px) {
+        .m-search-scopes {
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+        }
+    }
+    @container (max-width: 496px) {
+        .m-search-scopes {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+    }
+    @container (max-width: 278px) {
+        .m-search-scopes {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 480px) {
+        .m-search-scopes {
+            gap: 2px;
+            button {
+                padding: 0 2px;
+            }
+        }
+    }
+}
 .m-search-results {
     .el-skeleton {
         padding-top: 26px;

@@ -58,7 +58,7 @@ export default {
     },
     computed: {
         currentClient: function () {
-            return this.client || (location.href.includes("origin") ? "origin" : "std");
+            return this.client || this.$store.state.client;
         },
         all_types: function () {
             return [...new Set((this.version || []).map((item) => item.type).filter(Boolean))];

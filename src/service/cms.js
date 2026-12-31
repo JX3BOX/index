@@ -1,3 +1,4 @@
+import store from "@/store";
 import { $cms, $team } from "@jx3box/jx3box-common/js/api";
 import axios from "axios";
 import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
@@ -13,7 +14,7 @@ function getConfigBanner(params) {
 // 骚话
 function getGossip(limit) {
     let _params = {
-        client: "std",
+        client: store.state.client,
         type: "gossip",
         status: 1,
     };
@@ -63,7 +64,7 @@ function genUrl(params) {
     return url;
 }
 
-function getCalendar(params, client = "std") {
+function getCalendar(params, client = store.state.client) {
     let url = genUrl(params);
 
     return $cms().get("/api/cms/calendar/archive" + url, {

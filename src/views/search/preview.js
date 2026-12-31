@@ -1,4 +1,9 @@
 function exact(group, item, key) {
+    if (group.params.scope) {
+        const title = item.display_name || item.key || item.title;
+        const uid = group.value === "author" && item.ID != null && String(item.ID) === key.replace(/^0+/, "");
+        return uid || item.exact || title?.trim().toLowerCase() === key;
+    }
     const name = item.Name || item.name || item.szName || item.szTitle || item.title || item.group_name;
     const id = group.idField ? item[group.idField] : item.id ?? item.ID;
     const mapName = group.value === "map" ? item.MapName : null;
@@ -9,7 +14,7 @@ function exact(group, item, key) {
 
 export function previewResult(group, result) {
     const { list, total } = result;
-    if (!Array.isArray(list) || !Number.isInteger(total) || total < 0) throw new Error("游戏预览数据异常");
+    if (!Array.isArray(list) || !Number.isInteger(total) || total < 0) throw new Error("搜索预览数据异常");
     const key = group.params.keyword.trim().toLowerCase();
     const hits = [];
     const rest = [];

@@ -239,7 +239,7 @@ export default {
         iconLink,
         toMap(i) {
             if (!isNaN(i)) {
-                window.open(`https://www.jx3box.com/fb/baizhan?floor=${i}`, "_blank");
+                window.open(`${this.$store.getters.siteRoot}fb/baizhan?floor=${i}`, "_blank");
             }
         },
     },

@@ -44,7 +44,7 @@ export default {
         },
         client: {
             type: String,
-            default: "std",
+            required: true,
         },
     },
     data() {
@@ -122,7 +122,7 @@ export default {
         loadItems(ids) {
             // 读取本地数据
             if (!ids.length) return;
-            getItems(ids).then((res) => {
+            getItems(ids, this.client).then((res) => {
                 const list = res?.data?.list ?? [];
                 let newData = {
                     date: this.date,

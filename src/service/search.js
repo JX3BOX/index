@@ -15,15 +15,15 @@ export function getNamespace(key, signal) {
     return $cms({ mute: true }).get("/api/cms/namespace/key", { params: { key }, signal });
 }
 
-export async function searchUsers({ keyword }, page) {
+export async function searchUsers({ keyword, signal }, page) {
     const cms = $cms({ mute: true });
     try {
-        const { data } = await cms.get("/api/cms/search/user", { params: { q: keyword, page } });
+        const { data } = await cms.get("/api/cms/search/user", { signal, params: { q: keyword, page } });
         return data.data;
     } catch (error) {
         // 新接口尚未部署的站点保留昵称和 UID 查询，不把网络异常当作无结果。
         if (error.response?.status !== 404) throw error;
-        const { data } = await cms.get("/api/cms/user/list", { params: { name: keyword, page } });
+        const { data } = await cms.get("/api/cms/user/list", { signal, params: { name: keyword, page } });
         return data.data;
     }
 }

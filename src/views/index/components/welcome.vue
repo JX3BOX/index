@@ -68,7 +68,7 @@ export default {
     methods: {
         loadCalendarBanner() {
             getConfigBanner({
-                client: "std",
+                client: this.$store.state.client,
                 type: "banner",
                 subtype: "calendar",
                 status: 1,

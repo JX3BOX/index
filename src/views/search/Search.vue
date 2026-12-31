@@ -62,12 +62,14 @@
                 </el-button>
             </div>
         </form>
+        <!--
         <div v-if="home" class="m-search-examples">
             <span>试试搜</span>
             <button v-for="word in current.examples" :key="word" type="button" @click="submit(word)">
                 {{ word }}
             </button>
         </div>
+        -->
     </div>
 </template>
 
@@ -95,8 +97,8 @@ const tabs = [
         type: "box",
         label: "魔盒",
         icon: "Box",
-        placeholder: "搜索魔盒的实体（作者、团队、应用等……）",
-        examples: ["宏库", "浮烟", "奇遇", "秘境百强"],
+        placeholder: "搜索魔盒的实体（作者、团队、铭牌、应用等……）",
+        examples: ["宏库", "浮烟", "奇遇", "年度大事件"],
     },
     {
         type: "game",

@@ -15,11 +15,14 @@ export default {
         text: { type: String, default: "" },
         keyword: { type: String, required: true },
         leadingChars: Number,
+        terms: Array,
     },
     computed: {
         parts() {
             if (!this.keyword) return [this.text];
-            const escaped = this.keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const escaped = (this.terms?.length ? this.terms : [this.keyword])
+                .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+                .join("|");
             const parts = this.text.split(new RegExp(`(${escaped})`, "gi"));
             // 长签名在窄屏上只显示两行，截取命中处附近的内容。
             if (this.leadingChars && parts.length > 1 && parts[0].length > this.leadingChars) {

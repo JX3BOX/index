@@ -20,16 +20,17 @@
 </template>
 
 <script>
+import CommonHeader from "@/components/IndexHeader";
 import List from "./components/List.vue";
 import Toolbar from "./components/Toolbar.vue";
 import { getConfigBanner } from "@/service/cms";
 export default {
     name: "TV",
-    components: { List, Toolbar },
+    components: { CommonHeader, List, Toolbar },
     data() {
         return {
             list: [],
-            params: {},
+            params: null,
             loading: false,
 
             total: 0,
@@ -39,7 +40,6 @@ export default {
     watch: {
         params: {
             deep: true,
-            immediate: true,
             handler(obj) {
                 this.load(obj);
             },

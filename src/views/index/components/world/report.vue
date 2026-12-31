@@ -101,7 +101,7 @@ export default {
         },
         client: {
             type: String,
-            default: "std",
+            required: true,
         },
         isCurrentWeek: {
             type: Boolean,

@@ -83,7 +83,7 @@ export default {
         },
         client: {
             type: String,
-            default: "std",
+            required: true,
         },
     },
     data() {

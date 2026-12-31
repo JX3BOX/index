@@ -256,15 +256,14 @@
 
 <script>
 import QrcodeVue from "qrcode.vue";
-import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
+import CommonHeader from "@/components/IndexHeader";
 import { getGlobalConfig } from "@jx3box/jx3box-ui/service/header";
 
 export default {
     name: "Download",
-    components: { QrcodeVue },
+    components: { CommonHeader, QrcodeVue },
     data: function () {
         return {
-            homeUrl: location.origin === new URL(JX3BOX.__OriginRoot).origin ? JX3BOX.__OriginRoot : JX3BOX.__Root,
             appConfig: {},
             configLoading: true,
             brandLogo: require("@/assets/img/common/logo_v2.svg"),
@@ -278,6 +277,9 @@ export default {
         };
     },
     computed: {
+        homeUrl() {
+            return this.$store.getters.siteRoot;
+        },
         isDesktop() {
             return this.$route.query.tab === "desktop";
         },

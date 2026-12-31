@@ -13,7 +13,7 @@
                     {{ groupName(item) }}
                 </button>
             </div>
-            <a class="u-team-join" href="https://www.jx3box.com/notice/21899" target="_blank" rel="noopener noreferrer">
+            <a class="u-team-join" :href="$store.getters.siteRoot + 'notice/21899'" target="_blank" rel="noopener noreferrer">
                 <i class="el-icon-right"></i>
                 <span>{{ $t("about.team.join") }}</span>
             </a>

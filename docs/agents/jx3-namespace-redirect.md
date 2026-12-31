@@ -16,7 +16,7 @@
 
 1. 引入 Vue 的 `createApp()`；
 2. 以 `src/views/jx3/Index.vue` 为根组件创建应用；
-3. 将应用挂载到公共模板的 `#app` 节点。
+3. 安装共享 Vuex store，将应用挂载到公共模板的 `#app` 节点。
 
 根组件在 `created()` 生命周期立即调用 `init()`。模板只有一个空 `<div>`，因此页面正常表现是短暂空白后发生整页跳转。
 
@@ -31,13 +31,7 @@
 
 最后一段会经过 `decodeURIComponent()` 解码。查询参数和 hash 不属于 `pathname`，不会进入 key。
 
-若没有取得 key，页面跳转到命名空间广场：
-
-```text
-https://www.jx3box.com/namespace
-```
-
-代码还为 `pathname === "/"` 设置了首页跳转 `https://www.jx3box.com`。不过跳转赋值后没有立即 `return`，当前调用仍会继续执行，随后通常又会进入“key 为空”的命名空间广场分支；浏览器最终采用哪个导航取决于导航提交时机。按现有多页面部署路径，常规入口通常是 `/jx3/...`，不会走到该分支。
+站内跳转使用 `store.getters.siteRoot`，由站点客户端决定正式服或怀旧服域名。根路径 `/` 直接返回对应首页。没有取得 key 时进入当前客户端的命名空间广场。
 
 ## 请求链路
 
@@ -69,10 +63,10 @@ GET https://cms.jx3box.com/api/cms/namespace/key?key={key}
 
 规则按以下顺序执行：
 
-1. `data.code == 0` 且 `namespace.source_type == "team"`：跳转团队主页 `https://www.jx3box.com/team/org/{source_id}`。
-2. 查询成功但不是团队类型：优先跳转 `namespace.link`；link 为空时回退到 `https://www.jx3box.com/namespace`。
-3. CMS 返回非成功业务码：跳转 `https://www.jx3box.com/namespace?namespace={key}`。
-4. 请求、JSON 解析或 Promise 链发生异常：同样跳转 `https://www.jx3box.com/namespace?namespace={key}`。
+1. `data.code == 0` 且 `namespace.source_type == "team"`：跳转团队主页 `{siteRoot}team/org/{source_id}`。
+2. 查询成功但不是团队类型：优先跳转 `namespace.link`；link 为空时回退到 `{siteRoot}namespace`。
+3. CMS 返回非成功业务码：跳转 `{siteRoot}namespace?namespace={key}`。
+4. 请求、JSON 解析或 Promise 链发生异常：同样跳转 `{siteRoot}namespace?namespace={key}`。
 
 流程可概括为：
 
@@ -95,7 +89,7 @@ GET https://cms.jx3box.com/api/cms/namespace/key?key={key}
 - `namespace.link` 被直接交给 `location.href`，当前前端不校验协议、域名或链接格式；其安全边界依赖 CMS 写入侧的数据约束。
 - `fetch()` 不会因 HTTP 4xx/5xx 自动 reject。只要响应体能解析成 JSON，就会进入业务码分支；不能解析 JSON 才会进入 `catch`。
 - 摘要上报请求没有异常处理。失败不影响主流程，但浏览器控制台可能出现未处理的请求错误。
-- 页面使用固定生产域名，本地开发和预览环境也会请求、跳转到生产站点。
+- 摘要和 CMS 请求保留原生产域名。站内目标使用当前客户端的站点根地址，已配置的 namespace.link 保持原值。
 - 判断使用宽松相等 `==`，因此数字 `0` 和字符串 `"0"` 都被视为成功；团队类型则同样使用宽松相等。
 
 ## 修改时的核对清单
