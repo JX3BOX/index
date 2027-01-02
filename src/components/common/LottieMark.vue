@@ -16,6 +16,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import lottie from "lottie-web";
 import { cloneDeep } from "lodash";
 import defaultAnimationData from "@/assets/data/boxmark.json";
@@ -95,7 +96,7 @@ export default {
                 if (!fill) return json;
                 fill.c.k = rgba;
             } catch (e) {
-                // ignore
+                captureException(e);
             }
             return json;
         },

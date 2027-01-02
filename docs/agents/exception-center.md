@@ -1,22 +1,55 @@
-# 首页异常中心
+# 首页异常中心 · 人工试运行
 
-## 范围
+2027-01-02 起的本地实现。首期计划试运行数月，每天由研发人员在 OS 查看。仅接入首页、关于、公告、搜索、作品跳转、铭牌跳转六个入口，共用项目标识 `index`。其他站点、App、common 包和原有访问统计保持原有接入方式。
 
-首页、关于、公告、搜索、作品跳转和铭牌跳转都在 Vue 挂载前调用 `installIndexObserver(app, router)`，挂载后调用 `observer?.mounted()`。不使用路由的入口传 null。它和原有页面追踪并行，采集器不改变路由、请求结果和错误传播。只在开启 `VUE_APP_OBSERVABILITY_ENABLED` 的生产构建注入内联引导。构建预览和带 `jx3box_analytics_preview=1` 的热力图预览保持静默。
+## 何时采集
 
-- `build/error-bootstrap.js` 在依赖脚本前执行。window 捕获资源和运行错误，document 捕获资源加载成功。15 秒仍不可用的前台页面记录启动阶段。页面在后台或已离线时延后判定。
-- `src/utils/observability.js` 注册 Vue、Router、公共 Axios 和独立 Spider 观察器。未处理的异常自动进入错误列表。预期取消和常见鉴权错误不作为运行问题。
-- `src/utils/exception/` 处理静态资源、受信堆栈、有限上下文、请求队列和回执。资源按域名与类型累计实际观察到的加载结果，图片等警告详情另行限额。
-- `GET /api/cms/system/stat/errors/config?project_key=index` 返回启用状态、比例和接口开关。配置请求失败时不发送数据。OS 的「研发部 → 异常中心 → 采集与告警」控制新页面的行为。
+- 入口在 Vue 挂载前调用 `installIndexObserver(app, router)`，挂载后调用 `observer?.mounted()`，没有路由时传 null。复用 `@jx3box/jx3box-common` 9.5.16 的身份、错误对象标记、HTTP 观察器、分桶、队列和回执。观测会话使用 `observability` 命名空间。
+- 仅启用 `VUE_APP_OBSERVABILITY_ENABLED` 的生产构建注入引导。开发环境、构建预览和 `jx3box_analytics_preview=1` 不采集。引导先缓冲，读取 `GET /api/cms/system/stat/errors/config?project_key=index`，5 秒内未取得有效开启配置、采集关闭或未抽中时清空缓存并解除监听。默认按浏览器稳定抽样 10%，存储不可用时退回本次页面随机值。次数只反映已接收的样本浏览器观测，不按比例放大。
+- 运行异常和资源通常每 30 秒合并一次。首屏、严重错误、待发问题达到 20 组、页面转后台或离页会提前发送。接口按分钟汇总。在途重试保留原 ID，Beacon 发出后仍等待普通回执去重。浏览器持久队列最多保留 7 天，受条数、字节、重试次数和浏览器发送额度限制。禁用存储时使用内存。
+- OS「研发部 → 异常中心 → 异常总览 → 采集策略」只读展示当前策略。试运行不发送告警和日报，不做自动复查。
 
-## 业务接入
+## 运行异常与已处理异常
 
-通常不需要在组件里添加 try/catch。处理掉了异常但仍需要跟踪时，可以从 `@/utils/observability` 调用 `captureException(error, { action: "load_list" })`。不要重复包装同一异常，不要拼接用户输入。行为标记使用 `data-observe-action`，只允许 search、open_post、change_tab、load_list、navigate 和 submit。公告正文容器通过 `data-observe-post` 暴露公开文章编号，帮助定位失效图片。
+`build/error-bootstrap.js` 在依赖脚本之前监听 window 的 error 和 unhandledrejection。`src/utils/observability.js` 覆盖 Vue、路由、动态模块、显式捕获和控制台的真实 Error 对象。普通日志、字符串以及 console 的其他参数不上传。沿用原始控制台、Vue 处理器和请求返回值，防止重入，卸载时恢复。相同错误对象在 Vue、Promise、控制台或业务捕获间只记一次，同类错误按来源、页面、类型与可信位置等合并次数。
 
-公共请求器在观察器注册后按需创建，新建独立 Axios 实例需显式接入。手写 GET 请求可以使用 `observeFetch(url, "cms", "/api/cms/namespace/key")`，第三个参数必须使用固定模板。不要记录 query、搜索词、请求正文、响应正文或 headers。静态 CDN 数据请求排除接口健康统计。不要覆盖全局 fetch 或 console.error。
+页面可见且联网时，启动满 15 秒仍未渲染有效内容则记录一次疑似白屏。后台或离线时延后判断，作品与铭牌空壳跳转页单独处理。HTML 或配置本身不可达、页面完全卡死时无法保证发送。入口脚本未执行时由内联脚本尝试一次兜底，优先保留脚本和样式异常。
 
-## 构建与验收
+业务代码可在已有 catch 里补充以下调用，保留原来的返回值、提示和降级。
 
-`npm test` 检查启停、采样、捕获、对象去重和并发请求。`npm run build` 后执行 `node build/verify-private-maps.js`，校验六个入口发布标识一致、所有 JS 产物与私有映射摘要相符且公开目录不含 map。映射目录在 `tmp/private-maps/<release>/`，不进入 Git 和 OSS。CI 仅上传本次构建至 NJ2 私有目录，关闭采集器时跳过上传。CDN 需要支持匿名跨域脚本加载。
+```js
+import { captureException } from "@/utils/observability";
 
-配套说明在 service-cms 的 `docs/agents/client-error-center.md`。构建 index 与 OS 后，从 service-cms 执行 `node tool/scripts/verify-client-error-center.js --browser` 可进行隔离联调。
+try {
+    return await loadData();
+} catch (error) {
+    captureException(error, { action: "load_list" });
+    return [];
+}
+```
+
+- 已检查首页栏目、菜单和作品并行加载、投票、公告、下载、铭牌跳转、搜索预览和本地搜索等回退路径。Promise.allSettled 中要检查 rejected 项。重新抛出的错误由上层或全局监听处理。搜索服务包装明确的业务失败时标记 `isBusinessError`。
+- 用户取消、缺省配置、可选词表、浏览器存储能力探测、格式兼容分支和不合法单条链接等预期回退不主动上报。完全静默的 catch、第三方库自行消费的异常和独立 Worker 内部错误无法从页面自动读到。不要给 Promise 或全局 fetch 打补丁。
+- 只留白名单错误名、通用原因、页面模板、Vue 组件与阶段、可信脚本帧及最近 10 条白名单操作或请求摘要。原始消息、账号、搜索词、表单、请求和响应内容、鉴权信息均不放进诊断。操作标记 `data-observe-action` 支持 search、open_post、change_tab、load_list、navigate、submit。公告正文通过 `data-observe-post` 提供公开编号。
+
+## 资源异常
+
+1. 用元素 error、load 和 loadeddata 观察图片、脚本、样式、媒体。图片优先 currentSrc。成功且 Resource Timing 实测超过 1000 毫秒才算慢加载，正好 1 秒不算。失败只计失败。字体和背景图仅在 CSS 性能条目有明确状态时计入，跨域受限、缓存、浏览器缓冲区或缺少状态和耗时会造成漏测，不能据此推断成功或 404。
+2. 自有域名只保留允许的文件路径，剔除参数、片段、敏感路径。第三方按类型使用占位路径，不能单独定位。相同资源按地址、类型、页面模板、公告编号、北京时间自然日累计，再按每包最多 24 组增量发送 `errors/report`。新一天单独累计。慢加载仅传次数、总毫秒和最大毫秒。
+3. 资源统计先于详情采样。806 次相同失败可在一条增量中传输，OS 合并为一行 806 次。启动样本最多 80 条，图片等警告详情每分钟最多 30 组。常规每轮最多跟踪 240 个不同资源与来源组合，已有组合每种结果上限 10 万次。入口彻底失效时仅尝试最优先的一包。高基数风暴、限流、离线和队列溢出可能少计。
+
+## 接口健康
+
+- 公共 Axios 工厂在注册后按需创建，独立 Spider 实例显式接入。铭牌两个 GET 使用 `observeFetch`，第三个参数是固定模板。静态 JSON、统计上报、明确关闭遥测的请求跳过。
+- 仅上报网络失败或未收到 HTTP 响应、超时、成功并耗时至少 3000 毫秒的请求。主动取消、明确离线、4xx、5xx、业务失败、快速成功不进入指标。无响应依据请求层的失败或超时，仍在等待的请求不会被采集器强制终止。Fetch 以收到响应为计时点，慢成功用响应副本核对 JSON 业务码，不消费原始响应。
+- 原请求错误和响应通过 WeakSet 标记，常见 Axios、业务错误和取消在显式捕获、Vue、Promise、console 通道同时排除。丢失原始标记、另造普通字符串的拒绝无法完全识别。CMS 通过 `api_routes` 提供公开模板，只有精确匹配的固定路径才保留深层接口名。未知路径及配置就绪前的请求按 common 默认规则归并，部分接口会合并。没有服务端追踪头。
+
+## 验证
+
+```sh
+npm test
+npm run build
+node build/verify-private-maps.js
+```
+
+验证六入口共用构建标识，公开 dist 不含 map。沿用现有私有映射流程，`tmp/private-maps/<release>/` 不进 Git 或公开存储。私有映射用于既有后台归并，不提供源码跳转界面。CDN 需支持脚本匿名跨域加载。发布先后与隔离联调见 service-cms 的 `docs/agents/client-error-center.md`。

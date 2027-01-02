@@ -127,6 +127,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import dayjs from "dayjs";
 import { getPvxEvents } from "@/service/index";
 import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
@@ -190,6 +191,7 @@ export default {
                 this.apiActivities = this.normalizeActivities(res);
                 this.updateActiveMonth();
             } catch (e) {
+                captureException(e, { action: "load_list" });
                 this.apiActivities = [];
                 this.updateActiveMonth();
             }

@@ -43,6 +43,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
 import { resolveImagePath } from "@jx3box/jx3box-common/js/utils";
 import User from "@jx3box/jx3box-common/js/user";
@@ -82,7 +83,8 @@ export default {
                         this.loadCalendarSkin();
                     }
                 })
-                .catch(() => {
+                .catch((error) => {
+                    captureException(error, { action: "load_list" });
                     this.banners = [];
                     this.loadCalendarSkin();
                 });
@@ -107,7 +109,8 @@ export default {
                         this.bg = image;
                     }
                 })
-                .catch(() => {
+                .catch((error) => {
+                    captureException(error, { action: "load_list" });
                     this.bg = DEFAULT_CALENDAR_SKIN;
                 });
         },

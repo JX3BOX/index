@@ -20,6 +20,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { defineAsyncComponent } from "vue";
 import { mapGetters, mapMutations } from "vuex";
 import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
@@ -110,7 +111,10 @@ export default {
                 this.tickets = [{ link: `http://localhost:12028${parkUrl.pathname}${parkUrl.hash}` }];
                 return;
             }
-            const res = await getConfigBanner(this.params).catch(() => null);
+            const res = await getConfigBanner(this.params).catch((error) => {
+                captureException(error, { action: "load_list" });
+                return null;
+            });
             const list = res?.data?.data?.list || [];
             for (const item of list) {
                 if (localStorage.getItem(`force_alert_${item.ID}`)) continue;

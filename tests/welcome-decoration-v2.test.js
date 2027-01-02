@@ -17,7 +17,7 @@ assert(
 assert(welcome.includes('subtype: "calendar"'), "Welcome should request calendar banners");
 assert(welcome.includes("list.filter((item) => item?.img)"), "Ignore banners without images");
 assert.match(welcome, /if \(!this\.banners\.length\)\s*{\s*this\.loadCalendarSkin\(\)/);
-assert.match(welcome, /\.catch\(\(\) => {\s*this\.banners = \[\];\s*this\.loadCalendarSkin\(\)/);
+assert.match(welcome, /\.catch\(\(error\) => {\s*captureException\(error, [^;]+;\s*this\.banners = \[\];\s*this\.loadCalendarSkin\(\)/);
 assert(welcome.includes("Array.isArray(row?.skins)"), "Support nested skin arrays");
 assert(welcome.includes("this.selectSkinPart(skins, PC_CALENDAR_SUBTYPE)"), "Select the calendar skin");
-assert.match(welcome, /\.catch\(\(\) => {\s*this\.bg = DEFAULT_CALENDAR_SKIN/);
+assert.match(welcome, /\.catch\(\(error\) => {\s*captureException\(error, [^;]+;\s*this\.bg = DEFAULT_CALENDAR_SKIN/);

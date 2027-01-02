@@ -3,7 +3,7 @@
 </template>
 
 <script>
-import { observeFetch } from "@/utils/observability";
+import { observeFetch, captureException } from "@/utils/observability";
 export default {
     name: "Jx3",
     methods: {
@@ -28,8 +28,11 @@ export default {
             }
 
             observeFetch(`https://next2.jx3box.com/api/summary-any/namespace-${key}`, "next", "/api/summary-any/:id");
+            let httpFailure = false;
             observeFetch(`${api}?key=${key}`, "cms", "/api/cms/namespace/key")
                 .then((res) => {
+                    // 保留原有响应解析和跳转逻辑。HTTP 错页解析失败不再算作前端运行错误。
+                    httpFailure = res.status >= 400;
                     return res.json();
                 })
                 .then((data) => {
@@ -47,6 +50,7 @@ export default {
                     }
                 })
                 .catch((err) => {
+                    if (!httpFailure) captureException(err, { action: "navigate" });
                     // 网络请求异常时跳转到bbs
                     location.href = bbs + "?namespace=" + key;
                 });

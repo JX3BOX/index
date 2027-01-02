@@ -15,6 +15,7 @@ function loadSource(file, imports = {}, nodeEnv = process.env.NODE_ENV) {
         plugins: [require("@babel/plugin-transform-modules-commonjs")],
     });
     const exports = {};
+    imports["@/utils/observability"] ||= { captureException() {} };
     if (script.includes('from "./gameRecords"')) {
         imports["./gameRecords"] = loadSource("views/search/gameRecords.js", imports, nodeEnv);
     }
@@ -29,17 +30,19 @@ function loadSource(file, imports = {}, nodeEnv = process.env.NODE_ENV) {
 
 const { readSearch, searchUrl } = loadSource("views/search/query.js");
 
-function searchCenter(history = {}) {
+function searchCenter(history = {}, service = {}) {
     return loadSource("views/search/Index.vue", {
         vue: { defineAsyncComponent: (loader) => loader },
         vuex: { mapState: () => ({}) },
         "@element-plus/icons-vue": {},
         "./sparkle": {},
         "./history": history,
+        "./query": { readSearch, searchUrl },
+        "@/service/search": service,
     }, "production").default;
 }
 
-test("游客的全部和旧链接使用 GS，登录后全部使用新版并保留独立旧版", () => {
+test("游客和登录用户的全部均使用 GS，保留原页签和查询类型", () => {
     const box = loadSource("views/search/Search.vue", { "@element-plus/icons-vue": {} }).default;
     const { resultQuery } = searchCenter().computed;
     for (const loggedIn of [false, true]) {
@@ -51,7 +54,7 @@ test("游客的全部和旧链接使用 GS，登录后全部使用新版并保�
             const current = box.computed.current.call({ query, tabs, loggedIn });
             assert.equal(current.type, !loggedIn && type === "classic" ? "all" : type);
             const result = resultQuery.call({ type, loggedIn, query });
-            assert.deepEqual(result, { ...query, type: !loggedIn && type === "all" ? "classic" : type });
+            assert.deepEqual(result, { ...query, type: type === "all" ? "classic" : type });
             assert.equal(query.type, type);
         }
     }
@@ -1394,4 +1397,37 @@ test("模型试运行失败保留旧版，切换成功才清理专属缓存，�
         if (location) Object.defineProperty(globalThis, "location", location);
         else delete globalThis.location;
     }
+});
+
+test("所有页签同词重复提交逐次计数，筛选、预览和空词不计，统计失败不阻塞", async (t) => {
+    const calls = [];
+    const service = loadSource("service/search.js", {
+        "@jx3box/jx3box-common/js/api": {
+            $cms: () => ({
+                post(url, body) {
+                    calls.push([url, body]);
+                    return Promise.reject(new Error("offline"));
+                },
+            }),
+        },
+    });
+    const page = searchCenter({ historyOwner: () => 0 }, service);
+    const previous = { location: globalThis.location, window: globalThis.window };
+    t.after(() => Object.assign(globalThis, previous));
+    globalThis.window = { scrollTo() {}, history: { pushState() {} } };
+    for (const loggedIn of [true, false]) {
+        for (const type of ["all", "post", "box", "game", "classic", "wiki", "google"]) {
+            const query = { q: "测试", type, client: "std", scope: "" };
+            globalThis.location = { href: searchUrl("https://example.org/search", query) };
+            const vm = { ...page.methods, ...query, query, loggedIn, history: { owner: 0, change() {} }, syncLocation() {} };
+            vm.navigate({ q: query.q });
+            vm.navigate({ q: query.q });
+            vm.navigate({ scope: "author" });
+            vm.navigate({ q: "" });
+            vm.trackingPreview = true;
+            vm.navigate({ q: query.q });
+            assert.deepEqual(calls.splice(0), [1, 2].map(() => ["/api/cms/search/demand", { q: query.q }]));
+        }
+    }
+    await new Promise(resolve => setImmediate(resolve));
 });

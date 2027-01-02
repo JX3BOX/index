@@ -2,6 +2,7 @@ import { isTrackingPreview } from "@jx3box/jx3box-common/js/page-tracking.js";
 import { createIdentity, createUuid } from "@jx3box/jx3box-common/js/analytics.js";
 import {
     createHttpObserver,
+    createObservabilityTransport,
     createErrorEvent,
     installAxiosObserver,
     getTelemetryEventId,
@@ -12,13 +13,74 @@ import {
 import { setHttpObserver } from "@jx3box/jx3box-common/js/api.js";
 import { observeSpiderRequests } from "@/service/spider";
 import { resolveCmsApiBase, resolveWebEnvironment, resolveWebVersion, createHeadersProvider } from "./analytics";
-import { observeCss, reason, resourceSeverity, scriptFrames, vueInfo } from "./exception/diagnostics";
+import { observeConsole, observeCss, reason, resourceSeverity, scriptFrames, vueInfo } from "./exception/diagnostics";
 import { createDeliveryQueue } from "./exception/queue";
 
 let active;
 const actions = new Set(["search", "open_post", "change_tab", "load_list", "navigate", "submit"]);
-const isExpected = (err) => err?.code === "ERR_CANCELED" || [401, 403, 422].includes(err?.response?.status);
+const requestObjects = new WeakSet();
+const slowApiMs = 3000;
+function isExpected(error, depth = 0) {
+    return (
+        requestObjects.has(error) ||
+        (depth < 3 && error?.cause && isExpected(error.cause, depth + 1)) ||
+        error?.name === "AxiosError" ||
+        error?.name === "HttpRequestError" ||
+        error?.isBusinessError ||
+        error?.isAxiosError ||
+        error?.__CANCEL__ ||
+        error?.name === "AbortError" ||
+        error?.code === "ERR_CANCELED" ||
+        error?.response ||
+        (error?.status >= 400 && error.status < 600) ||
+        (error?.config && (error.status != null || error.request)) ||
+        error?.data?.code != null ||
+        (error?.code != null && (error.msg != null || error.data != null)) ||
+        error === "cancel" ||
+        error === "close"
+    );
+}
+
+// common 默认对所有结果计算慢次数。这里成功项已逐条过阈值，只将这些项作为慢成功。
+// 独立队列避免重放上一版的混合桶。保留 common 的脱敏、分桶、离线重试和回执。
+function apiTransport(runtime, endpoint, headersProvider) {
+    const transport = createObservabilityTransport({
+        kind: "metric",
+        runtime,
+        endpoint,
+        headersProvider,
+        credentials: "include",
+    });
+    const prepare = (items) =>
+        items.map((item) => ({
+            ...item,
+            _metadata: { ...item._metadata, sdk_version: "2.1.0" },
+            metric: { ...item.metric, slow_count: item.metric.success_count },
+        }));
+    return {
+        send: (items, context) => transport.send(prepare(items), context),
+        sendBeacon: (items) => transport.sendBeacon(prepare(items)),
+    };
+}
 const timestamp = () => new Date().toISOString();
+
+// 部分隐私模式在读取 storage 属性本身时就抛错，common 此时使用页面内存。
+function storageRuntime(runtime) {
+    try {
+        void runtime.localStorage;
+        void runtime.sessionStorage;
+        return runtime;
+    } catch {
+        return {
+            window: runtime,
+            document: runtime.document,
+            crypto: runtime.crypto,
+            navigator: runtime.navigator,
+            setTimeout: runtime.setTimeout.bind(runtime),
+            clearTimeout: runtime.clearTimeout.bind(runtime),
+        };
+    }
+}
 
 export function isIndexObserverEnabled(options = {}) {
     return (
@@ -40,7 +102,7 @@ export function createIndexObserver(router, options = {}) {
         project_key: "index",
         environment: "production",
         release: boot.release,
-        sdk_version: "2.0.0",
+        sdk_version: "2.1.0",
         client: environment.client,
         platform: environment.platform,
         web_version: resolveWebVersion(runtime),
@@ -48,14 +110,15 @@ export function createIndexObserver(router, options = {}) {
     const prefix = boot.entry === "index" ? "" : "/" + boot.entry;
     const disposers = [boot.stop];
     const pending = new Map();
-    const resources = new Map();
     const backlog = [];
+    const publicRoutes = new Set();
     let crumbs = [];
     let route = prefix || "/";
     let identity, errors, resourceErrors, reports, metrics, stage, renderTimer;
     let destroyed = false,
         enabled = false,
         windowStart = 0,
+        lastCriticalResource = -Infinity,
         count = 0,
         resourceCount = 0;
 
@@ -82,7 +145,9 @@ export function createIndexObserver(router, options = {}) {
             queue.enqueue({ event_id: payload.event_id, metadata: metadata || session(), payload });
         }
         pending.clear();
-        if (stage || resources.size) {
+        const parts = boot.takeReports();
+        if (stage && !parts.length) parts.push({ resources: [], anomalies: [] });
+        for (const part of parts) {
             const report_id = createUuid(runtime);
             const payload = {
                 ...session(),
@@ -90,10 +155,9 @@ export function createIndexObserver(router, options = {}) {
                 route_pattern: route,
                 stage: stage?.name || "delta",
                 elapsed_ms: stage?.elapsed,
-                resources: Array.from(resources.values()),
+                ...part,
             };
             reports.enqueue({ event_id: report_id, payload });
-            resources.clear();
             stage = null;
         }
     }
@@ -106,20 +170,21 @@ export function createIndexObserver(router, options = {}) {
             resourceErrors.flushBeacon();
         } else {
             return Promise.all(
-                [errors, reports, resourceErrors].map((queue) => queue.flush({ respectRetryAt: true }))
+                [errors, reports, resourceErrors].map(async (queue) => {
+                    const options = { respectRetryAt: true };
+                    const result = await queue.flush(options);
+                    // common 会复用在途请求。首屏或严重错误若恰在发送中入队，回执后补发一次，遵守退避。
+                    if (!destroyed && result.pending) return queue.flush(options);
+                    return result;
+                })
             ).catch(() => {});
         }
     }
     function captureError(error, context = {}) {
-        if (destroyed || getTelemetryEventId(error) || isExpected(error)) return;
         try {
+            if (destroyed || getTelemetryEventId(error) || isExpected(error)) return;
             const kind = reason(error);
-            const source =
-                kind === "chunk"
-                    ? "chunk"
-                    : error?.isAxiosError
-                    ? "request_unhandled"
-                    : context.source || "window_error";
+            const source = kind === "chunk" ? "chunk" : context.source || "window_error";
             const event_id = createUuid(runtime);
             const event = createErrorEvent(error, {
                 event_id,
@@ -130,6 +195,8 @@ export function createIndexObserver(router, options = {}) {
                 stack: "",
             });
             if (!event) return;
+            // common 仍负责对象去重和错误名白名单，两个 index 专用来源在此补齐。
+            if (source === "handled" || source === "console") event.source = source;
             const diagnostic = { reason: kind, online: runtime.navigator.onLine !== false };
             if (context.vue) Object.assign(diagnostic, context.vue);
             if (context.asset) diagnostic.resource = context.asset;
@@ -141,8 +208,6 @@ export function createIndexObserver(router, options = {}) {
                 event.stack = frames.map((f) => "at " + f.file + ":" + f.line + ":" + f.column).join("\n");
             } else event.stack = null;
             if (source === "startup") event.error_name = "StartupError";
-            const requestId = error?.response?.headers?.["x-request-id"] || error?.headers?.["x-request-id"];
-            if (typeof requestId === "string" && /^[\da-f-]{36}$/i.test(requestId)) event.request_id = requestId;
             event.diagnostic = diagnostic;
             event.breadcrumbs = crumbs.slice();
             const key = JSON.stringify([
@@ -152,11 +217,11 @@ export function createIndexObserver(router, options = {}) {
                 kind,
                 frames[0],
                 diagnostic.component,
+                diagnostic.lifecycle,
                 diagnostic.stage,
                 context.asset?.host,
                 context.asset?.path,
                 context.asset?.post_id,
-                event.request_id,
             ]);
             const prior = pending.get(key);
             if (prior) {
@@ -171,7 +236,7 @@ export function createIndexObserver(router, options = {}) {
             // 图片风暴仍完整累计成功/失败分母，详情只保留有界样本，给启动和运行异常预留容量。
             const lowPriority = source === "resource" && event.severity === "warning";
             if (lowPriority && (resourceCount >= 30 || (!enabled && resourceCount >= 15))) return;
-            if (count >= 100 || pending.size >= 40) {
+            if ((count >= 100 && source !== "startup") || pending.size >= 40) {
                 if (event.severity !== "fatal") return;
                 const replace = Array.from(pending).find(([, item]) => item.payload.severity !== "fatal");
                 if (!replace) return;
@@ -180,7 +245,13 @@ export function createIndexObserver(router, options = {}) {
             if (lowPriority) resourceCount++;
             else count++;
             pending.set(key, { payload: event, metadata: enabled ? session() : null });
-            if (enabled && (event.severity === "fatal" || pending.size >= 20)) flush();
+            // 同一批关键脚本连续失败时先发送一包，后续短时合并。白屏和业务致命错误不受该节流影响。
+            const urgent =
+                event.severity === "fatal" && (source !== "resource" || Date.now() - lastCriticalResource >= 3000);
+            if (enabled && (urgent || pending.size >= 20)) {
+                if (source === "resource" && urgent) lastCriticalResource = Date.now();
+                flush();
+            }
             return event_id;
         } catch {
             /* 采集失败与业务错误隔离。 */
@@ -189,14 +260,7 @@ export function createIndexObserver(router, options = {}) {
     function receive(item) {
         if (destroyed) return;
         if (item.asset) {
-            const { host, type } = item.asset;
-            const key = host + ":" + type;
-            const bucket = resources.get(key) || { host, type, success: 0, failure: 0 };
-            const field = item.ok ? "success" : "failure";
-            if (!item.counted) {
-                bucket[field] = Math.min(bucket[field] + 1, 10000);
-                resources.set(key, bucket);
-            }
+            if (!item.counted) boot.countResource(item.asset, item.ok, route);
             if (!item.ok && !item.sent)
                 captureError(
                     {},
@@ -208,9 +272,14 @@ export function createIndexObserver(router, options = {}) {
     }
     function recordHttp(entry) {
         if (destroyed) return;
-        if (!enabled) {
-            if (backlog.length < 60) backlog.push(entry);
-        } else if (metrics) metrics.recordHttp(entry);
+        if (entry.status >= 400 || !["success", "timeout", "network"].includes(entry.outcome)) return;
+        if (entry.outcome === "success" && !(entry.status >= 200 && entry.status < 300)) return;
+        if (entry.outcome !== "success" && entry.status) return;
+        if (entry.outcome !== "success" || entry.latency_ms >= slowApiMs) {
+            if (!enabled) {
+                if (backlog.length < 60) backlog.push(entry);
+            } else if (metrics) metrics.recordHttp(entry);
+        }
         breadcrumb({
             route_pattern: entry.api_route,
             method: entry.http_method,
@@ -225,22 +294,7 @@ export function createIndexObserver(router, options = {}) {
             destroyed ||
             config?.skipTelemetry ||
             config?.telemetry === false ||
-            /\/system\/stat\/(?:errors|api-metrics)(?:\/|$)/.test(config?.url || "");
-        // 只给 CMS 添加关联标记，其他域名沿用原 CORS 行为。
-        const mark = instance.interceptors.request.use((config) => {
-            try {
-                const url = new URL(config.url, config.baseURL || runtime.location.href);
-                if (
-                    enabled &&
-                    metrics &&
-                    !skip(config) &&
-                    opts.serviceKey === "cms" &&
-                    url.origin === new URL(base).origin
-                )
-                    config.headers["X-JX3BOX-Observer"] = "index";
-            } catch {}
-            return config;
-        });
+            /\/system\/stat(?:[/?#]|$)/.test(config?.url || "");
         // common 在同一响应回调中依次调用 recordHttp 和 markHttpObserved。
         // 直接从这次回调的 response 取状态，避免多个并发请求之间串号。
         let observation;
@@ -251,20 +305,43 @@ export function createIndexObserver(router, options = {}) {
                 recordHttp(entry) {
                     observation = entry;
                 },
-                markHttpObserved([, response]) {
+                markHttpObserved([error, response]) {
                     const entry = observation;
                     observation = null;
-                    if (entry) recordHttp({ ...entry, status: Number(response?.status) || 0 });
+                    if (!entry || (error && !error.config && !response)) return;
+                    if (error && typeof error === "object") requestObjects.add(error);
+                    if (response && typeof response === "object") requestObjects.add(response);
+                    const signal = error?.config?.signal;
+                    if (error?.name === "TimeoutError" || (signal?.aborted && signal.reason?.name === "TimeoutError"))
+                        entry.outcome = "timeout";
+                    else if (error?.name === "AbortError" || signal?.aborted || error?.isBusinessError) return;
+                    const status = Number(response?.status) || 0;
+                    if (!status && entry.outcome === "success") entry.outcome = "network";
+                    recordHttp({ ...entry, status });
                 },
             },
-            { ...opts, navigator: runtime.navigator, captureRequestErrors: false }
+            {
+                ...opts,
+                resolveRoute(config) {
+                    const template = opts.resolveRoute?.(config);
+                    if (template || !publicRoutes.size) return template;
+                    const path = normalizeApiRoute(config.url, { explicit: true }).replace(/\/\d+(?=\/|$)/g, "/:id");
+                    return publicRoutes.has(path) ? path : undefined;
+                },
+                classifyResponse:
+                    opts.classifyResponse ||
+                    ((res) => {
+                        const code = res?.data?.code;
+                        return code == null || code === 0 || code === 200;
+                    }),
+                navigator: runtime.navigator,
+                captureRequestErrors: false,
+            }
         );
-        return () => {
-            detach();
-            instance.interceptors.request.eject(mark);
-        };
+        return detach;
     }
     function install(app) {
+        disposers.push(observeConsole(runtime, captureError));
         const previous = app.config.errorHandler;
         function handler(error, instance, info) {
             try {
@@ -293,29 +370,45 @@ export function createIndexObserver(router, options = {}) {
             .then((config) => {
                 if (destroyed) return;
                 if (!config) return destroy();
-                identity = createIdentity({ runtime, sessionNamespace: "observability" });
+                const sdkRuntime = storageRuntime(runtime);
+                identity = createIdentity({ runtime: sdkRuntime, sessionNamespace: "observability" });
                 errors = createDeliveryQueue({ runtime, base, headersProvider });
                 resourceErrors = createDeliveryQueue({ runtime, base, headersProvider, resource: true });
                 reports = createDeliveryQueue({ runtime, base, headersProvider, report: true });
                 if (config.api_enabled) {
-                    metrics = createHttpObserver({
-                        enabled: true,
-                        runtime,
-                        projectKey: "index",
-                        environment: "production",
-                        release: boot.release,
-                        webVersion: meta.web_version,
-                        ...environment,
-                        headersProvider,
-                        credentials: "include",
-                        metricEndpoint: base + "/api-metrics/batch",
-                        captureRequestErrors: false,
-                    });
-                    metrics.start();
+                    if (Array.isArray(config.api_routes)) {
+                        for (const template of config.api_routes.slice(0, 128)) {
+                            if (typeof template === "string" && /^\/api\/[a-z0-9_/:-]{1,128}$/.test(template))
+                                publicRoutes.add(template);
+                        }
+                    }
+                    try {
+                        metrics = createHttpObserver({
+                            enabled: true,
+                            runtime: sdkRuntime,
+                            instanceId: identity.getInstanceId(),
+                            projectKey: "index",
+                            environment: "production",
+                            release: boot.release,
+                            webVersion: meta.web_version,
+                            ...environment,
+                            headersProvider,
+                            credentials: "include",
+                            metricEndpoint: base + "/api-metrics/batch",
+                            metricStorageKey: "jx3box:index:api-health:v3",
+                            metricTransport: apiTransport(runtime, base + "/api-metrics/batch", headersProvider),
+                            slowThresholdMs: slowApiMs,
+                            captureRequestErrors: false,
+                        });
+                        metrics.start();
+                    } catch {
+                        metrics?.destroy();
+                        metrics = null;
+                    }
                 }
                 enabled = true;
                 backlog.splice(0).forEach((entry) => metrics?.recordHttp(entry));
-                const interval = runtime.setInterval(() => flush(), 10000);
+                const interval = runtime.setInterval(() => flush(), 30000);
                 disposers.push(() => runtime.clearInterval(interval), observeCss(runtime, receive));
                 listen(runtime.document, "visibilitychange", () => (runtime.document.hidden ? flush(true) : flush()));
                 listen(runtime, "pagehide", () => flush(true));
@@ -404,8 +497,16 @@ export function installIndexObserver(app, router, options = {}) {
 }
 
 export function captureException(error, options = {}) {
-    active?.action(options.action);
-    return active?.captureError(error, { severity: options.severity === "fatal" ? "fatal" : "error" });
+    try {
+        if (!active || isExpected(error)) return;
+        active.action(options.action);
+        return active.captureError(error, {
+            source: "handled",
+            severity: options.severity === "fatal" ? "fatal" : "error",
+        });
+    } catch {
+        // 遥测故障不能改变已有 catch 的回退结果。
+    }
 }
 
 export function observeFetch(url, serviceKey, template, init = {}) {
@@ -413,15 +514,31 @@ export function observeFetch(url, serviceKey, template, init = {}) {
     const observer = active;
     function record(response, error) {
         try {
-            observer?.recordHttp({
+            if (error && typeof error === "object") requestObjects.add(error);
+            const timedOut =
+                error?.name === "TimeoutError" ||
+                (error && init.signal?.aborted && init.signal.reason?.name === "TimeoutError");
+            if (!observer || (!timedOut && (error?.name === "AbortError" || init.signal?.aborted))) return;
+            const entry = {
                 service_key: serviceKey,
                 http_method: "GET",
                 api_route: resolveRequestRoute({ telemetryRoute: template }),
+                _api_route_template: true,
                 occurred_at_ms: start,
                 latency_ms: Math.max(0, Date.now() - start),
                 status: response?.status,
-                outcome: resolveOutcome(response, error, { navigator: window.navigator }),
-            });
+                outcome: timedOut ? "timeout" : resolveOutcome(response, error, { navigator: window.navigator }),
+            };
+            if (response?.ok && entry.outcome === "success" && entry.latency_ms >= slowApiMs) {
+                // 仅接入铭牌的 JSON 请求，副本只判断业务码，不消费业务流，不上报正文。
+                response
+                    .clone()
+                    .json()
+                    .then((body) => {
+                        if (body?.code == null || body.code === 0) observer.recordHttp(entry);
+                    })
+                    .catch(() => {});
+            } else observer.recordHttp(entry);
         } catch {}
     }
     return fetch(url, init).then(

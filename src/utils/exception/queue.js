@@ -89,7 +89,8 @@ export function createDeliveryQueue({ runtime, base, headersProvider, report = f
         storage,
         transport,
         maxEvents,
-        batchSize: report ? 1 : 20,
+        // report 仍然一包一请求。离页时允许在总字节预算内发送多包。
+        batchSize: 20,
         maxBatchBytes: 44000,
         maxRetries: 5,
         retryBaseMs: 2000,

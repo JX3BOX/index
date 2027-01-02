@@ -4,7 +4,7 @@ import { $next, $node } from "@jx3box/jx3box-common/js/api";
 
 async function get(path, params, signal) {
     const { data } = await $node({ mute: true }).get(path, { params, signal });
-    if (data.code) throw new Error(data.msg || "栏目查询失败");
+    if (data.code) throw Object.assign(new Error(data.msg || "栏目查询失败"), { isBusinessError: true });
     return data;
 }
 
@@ -110,7 +110,7 @@ async function examQuestions(key, signal) {
     if (key.length < 2) return [];
     if (lastExam?.key === key) return lastExam.items;
     const { data } = await $next({ mute: true }).get("/api/game/exam/search", { params: { key }, signal });
-    if (data.code) throw new Error(data.msg || "科举查询失败");
+    if (data.code) throw Object.assign(new Error(data.msg || "科举查询失败"), { isBusinessError: true });
     const items = (data.data ?? []).map((item, index) => {
         const answers = examArray(item.answer);
         const options = examArray(item.options);

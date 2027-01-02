@@ -6,6 +6,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { getBoxCoin, getEventDetail } from "@/service/index";
 import User from "@jx3box/jx3box-common/js/user";
 
@@ -63,6 +64,7 @@ export default {
                     const res = await getEventDetail(this.event_id);
                     this.data = res.data.data;
                 } catch (err) {
+                    captureException(err, { action: "load_list" });
                     console.warn("获取贺卡活动详情失败", err?.data?.msg || err?.message);
                     this.closeIframe();
                     return;
@@ -78,6 +80,7 @@ export default {
                             this.record_id = res.data?.data?.trigger_log_id || 0;
                         })
                         .catch((err) => {
+                            captureException(err, { action: "load_list" });
                             console.log("贺卡触发失败", err);
                             this.closeIframe();
                         });

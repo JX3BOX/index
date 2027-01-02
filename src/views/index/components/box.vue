@@ -140,6 +140,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import _ from "lodash";
 
 // BOX设置
@@ -262,6 +263,9 @@ export default {
                 getMenu("box"),
                 this.isLogin && User.isPRO(),
             ]);
+            for (const result of [menu, membership]) {
+                if (result.status === "rejected") captureException(result.reason, { action: "load_list" });
+            }
             this.buildRawData(menu.value?.data?.data?.val, membership.value === true);
             this.getBoxSetting();
             this.loading = false;
@@ -273,6 +277,7 @@ export default {
                     let data = JSON.parse(val);
                     this.buildData(data);
                 } catch (e) {
+                    captureException(e, { action: "load_list" });
                     console.log("[getBoxSetting]本地设置数据解析异常", e);
                 }
             }
@@ -292,6 +297,7 @@ export default {
                             type: "success",
                         });
                     } catch (e) {
+                        captureException(e, { action: "load_list" });
                         console.log("[downBoxSetting]远程设置数据解析异常", e);
                     }
                 } else {
@@ -364,6 +370,7 @@ export default {
                     type: "success",
                 });
             } catch (e) {
+                captureException(e, { action: "submit" });
                 console.error("[saveBoxSetting]保存设置失败", e);
                 this.$notify({
                     title: this.$t("index.box.notify.errorTitle"),
@@ -390,7 +397,9 @@ export default {
                     this.hide = [];
                     this.defined = true;
                 })
-                .catch(() => {});
+                .catch((error) => {
+                    captureException(error, { action: "submit" });
+                });
         },
         reset: function () {
             this.$alert(this.$t("index.box.notify.resetConfirmText"), this.$t("index.box.notify.resetConfirmTitle"), {
@@ -478,6 +487,7 @@ export default {
                     )
                 );
             } catch (e) {
+                captureException(e, { action: "load_list" });
                 console.warn("[loadBoxSeenMarks]红点阅读记录解析失败", e);
                 this.seenMarks = {};
             }
@@ -500,6 +510,7 @@ export default {
             try {
                 localStorage.setItem(MARK_SEEN_KEY, JSON.stringify(this.seenMarks));
             } catch (e) {
+                captureException(e, { action: "load_list" });
                 console.warn("[saveBoxSeenMarks]红点阅读记录保存失败", e);
             }
         },

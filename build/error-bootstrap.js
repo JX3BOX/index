@@ -28,7 +28,71 @@ module.exports = function boot(window, document, options) {
             } catch (_) {}
             return value * 100 < percent;
         }
+        // 在 80 条启动样本和 SDK 详情限额之前按地址计数。北京时间跨日、换路由、换公告均分开。
+        var totals = new Map();
+        var anomalies = new Map();
+        function countResource(asset, ok, route) {
+            if (disabled) return;
+            var key = asset.host + ":" + asset.type;
+            var group = totals.get(key) || { host: asset.host, type: asset.type, success: 0, failure: 0 };
+            var field = ok ? "success" : "failure";
+            group[field] = Math.min(10000, group[field] + 1);
+            totals.set(key, group);
+            if (ok && !(asset.duration_ms > 1000)) return;
+            var now = Date.now();
+            var day = Math.floor((now + 28800000) / 86400000);
+            key = JSON.stringify([key, asset.path, route, asset.post_id, day]);
+            var row = anomalies.get(key);
+            if (!row) {
+                // 限制不同地址的内存占用。已在表中的地址继续累加，详情丢弃不影响计数。
+                if (anomalies.size >= 240) return;
+                row = {
+                    asset: { host: asset.host, path: asset.path, type: asset.type, post_id: asset.post_id },
+                    route_pattern: route,
+                    first_at: now,
+                    failure: 0,
+                    slow: 0,
+                    slow_ms: 0,
+                    max_ms: 0,
+                };
+                anomalies.set(key, row);
+            }
+            row.last_at = now;
+            if (ok) {
+                if (row.slow >= 100000) return;
+                row.slow++;
+                row.slow_ms += asset.duration_ms;
+                row.max_ms = Math.max(row.max_ms, asset.duration_ms);
+            } else {
+                if (row.failure >= 100000) return;
+                row.failure++;
+                row.status = asset.status;
+            }
+        }
+        function takeReports(priority) {
+            var groups = Array.from(totals.values());
+            var rows = Array.from(anomalies.values());
+            if (priority) {
+                rows.sort(function (a, b) {
+                    return (
+                        Number(/^(script|style)$/.test(b.asset.type)) - Number(/^(script|style)$/.test(a.asset.type)) ||
+                        b.failure + b.slow - (a.failure + a.slow)
+                    );
+                });
+            }
+            totals.clear();
+            anomalies.clear();
+            var reports = [];
+            // 最坏路径与路由各 512 字节，分包保持低于服务端 48 KiB。
+            while (groups.length || rows.length)
+                reports.push({ resources: groups.splice(0, 40), anomalies: rows.splice(0, 24) });
+            return reports;
+        }
         function push(data) {
+            if (data.asset && !listener) {
+                countResource(data.asset, data.ok, path);
+                data.counted = true;
+            }
             if (disabled) return;
             if (listener) listener(data);
             else if (buffer.length < 80) buffer.push(data);
@@ -66,22 +130,26 @@ module.exports = function boot(window, document, options) {
                 !/^\/(?:[A-Za-z0-9_@.-]+\/){0,18}[A-Za-z0-9_@.-]+\.(?:m?js|css|png|jpe?g|webp|gif|svg|ico|avif|mp[34]|webm|ogg|wav|m4a|flac|mov)$/i.test(
                     name
                 ) ||
-                /token|password|cookie|secret|authorization|bearer|eyJ[\w-]+\./i.test(name)
+                /token|password|cookie|secret|authorization|bearer|eyJ[\w-]+\.|[\w.-]+@[\w.-]+\.[a-z]{2,}|(?:^|\D)1[3-9]\d{9}(?:\D|$)/i.test(
+                    name
+                )
             )
                 return;
             var asset = { host: host, path: name, type: type };
-            if (!ok) {
+            try {
                 var timing =
                     window.performance &&
-                    performance.getEntriesByName &&
-                    performance.getEntriesByName(raw, "resource").slice(-1)[0];
+                    window.performance.getEntriesByName &&
+                    window.performance.getEntriesByName(raw.split("#")[0], "resource").slice(-1)[0];
                 if (timing && timing.responseStatus >= 100 && timing.responseStatus < 600)
                     asset.status = timing.responseStatus;
-                if (timing && timing.duration >= 0) asset.duration_ms = Math.min(86400000, Math.round(timing.duration));
+                if (timing && timing.duration >= 0) asset.duration_ms = Math.min(86400000, Math.ceil(timing.duration));
+            } catch (_) {}
+            try {
                 var article = target.closest && target.closest("[data-observe-post]");
                 var post = article && Number(article.getAttribute("data-observe-post"));
                 if (Number.isSafeInteger(post) && post > 0) asset.post_id = post;
-            }
+            } catch (_) {}
             push({ asset: asset, ok: ok });
         }
         function onLoad(event) {
@@ -123,6 +191,8 @@ module.exports = function boot(window, document, options) {
             document.removeEventListener("loadeddata", onLoad, true);
             window.removeEventListener("error", onError, true);
             window.removeEventListener("unhandledrejection", onRejection);
+            totals.clear();
+            anomalies.clear();
             listener = null;
             buffer = [];
         }
@@ -151,11 +221,30 @@ module.exports = function boot(window, document, options) {
             buffer.forEach(function (item) {
                 if (events.length >= 10) return;
                 if (item.source === "window_error" || item.source === "unhandledrejection") {
-                    var name = "Error";
                     try {
-                        if (/^(?:Type|Reference|Syntax|Range)Error$/.test(item.error && item.error.name))
-                            name = item.error.name;
-                    } catch (_) {}
+                        var err = item.error;
+                        if (
+                            err &&
+                            (err.isAxiosError ||
+                                err.isBusinessError ||
+                                err.__CANCEL__ ||
+                                (err.code != null && (err.msg != null || err.data != null)) ||
+                                (err.status >= 400 && err.status < 600) ||
+                                err.name === "AxiosError" ||
+                                err.response ||
+                                err.config ||
+                                err.name === "AbortError" ||
+                                err.code === "ERR_CANCELED" ||
+                                (err.data && err.data.code != null))
+                        )
+                            return;
+                        var name = "Error";
+                        if (/^(?:Type|Reference|Syntax|Range|Eval|URI|Aggregate)Error$/.test(err && err.name))
+                            name = err.name;
+                    } catch (_) {
+                        // 第三方拒绝对象可能带有抛错的 getter，单项解析失败不能丢掉白屏报告。
+                        return;
+                    }
                     add(item.source, "error", item.frame ? { frames: [item.frame] } : {}, name);
                     item.sent = true;
                 } else if (item.asset && !item.ok && /^(script|style)$/.test(item.asset.type)) {
@@ -171,7 +260,7 @@ module.exports = function boot(window, document, options) {
                 payload.release = options.release;
                 payload.environment = "production";
                 payload.project_key = "index";
-                payload.sdk_version = "2.0.0";
+                payload.sdk_version = "2.1.0";
                 payload.client = mobile ? "mobile_web" : "pc_web";
                 payload.platform = "unknown";
                 window
@@ -185,23 +274,12 @@ module.exports = function boot(window, document, options) {
                     .catch(function () {});
             }
             send("/errors/batch", { events: events });
-            var groups = {};
-            buffer.forEach(function (item) {
-                if (!item.asset) return;
-                var key = item.asset.host + ":" + item.asset.type;
-                if (!groups[key])
-                    groups[key] = { host: item.asset.host, type: item.asset.type, success: 0, failure: 0 };
-                groups[key][item.ok ? "success" : "failure"]++;
-                item.counted = true;
-            });
-            send("/errors/report", {
-                report_id: id(),
-                route_pattern: path,
-                stage: current,
-                resources: Object.keys(groups).map(function (key) {
-                    return groups[key];
-                }),
-            });
+            // 无 SDK 时只走一次 keepalive，给白屏和脚本异常保留浏览器发送额度。
+            var report = takeReports(true)[0] || { resources: [], anomalies: [] };
+            report.report_id = id();
+            report.route_pattern = path;
+            report.stage = current;
+            send("/errors/report", report);
         }
         function watchdog() {
             if (disabled || current === "rendered") return;
@@ -231,7 +309,16 @@ module.exports = function boot(window, document, options) {
             }),
         ])
             .then(function (body) {
-                if (!body || body.code !== 0 || !body.data || !body.data.enabled || !sample(body.data.sample_percent)) {
+                if (
+                    !body ||
+                    body.code !== 0 ||
+                    !body.data ||
+                    body.data.enabled !== true ||
+                    !Number.isInteger(body.data.sample_percent) ||
+                    body.data.sample_percent < 1 ||
+                    body.data.sample_percent > 100 ||
+                    !sample(body.data.sample_percent)
+                ) {
                     stop();
                     return null;
                 }
@@ -243,6 +330,8 @@ module.exports = function boot(window, document, options) {
                 return null;
             });
         window.__JX_ERROR_BOOT__ = {
+            countResource: countResource,
+            takeReports: takeReports,
             entry: entry,
             release: options.release,
             config: config,

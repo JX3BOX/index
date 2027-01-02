@@ -71,41 +71,83 @@ export function resourceSeverity(asset, entry) {
 // CSS 引用没有对应的 DOM error。只统计浏览器确实公开了状态码的条目。
 export function observeCss(runtime, receive) {
     if (!runtime.PerformanceObserver) return () => {};
-    const observer = new runtime.PerformanceObserver((list) => {
-        for (const timing of list.getEntries()) {
-            try {
-                if (timing.initiatorType !== "css" || !(timing.responseStatus >= 200 && timing.responseStatus < 600))
-                    continue;
-                const { hostname: host, pathname: path, protocol, port } = new URL(timing.name);
-                if (protocol !== "https:" || port || !/^(cdn|img|icon|www)\.jx3box\.com$/.test(host)) continue;
-                if (
-                    path.length > 512 ||
-                    !/^\/(?:[A-Za-z0-9_@.-]+\/){0,18}[A-Za-z0-9_@.-]+\.(?:png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot)$/i.test(
-                        path
-                    ) ||
-                    /token|password|cookie|secret|authorization|bearer|eyJ[\w-]+\./i.test(path)
-                )
-                    continue;
-                const type = /\.(?:woff2?|ttf|otf|eot)$/i.test(path) ? "font" : "background";
-                receive({
-                    asset: {
-                        host,
-                        path,
-                        type,
-                        status: timing.responseStatus,
-                        duration_ms: Math.min(86400000, Math.round(timing.duration)),
-                    },
-                    ok: timing.responseStatus < 400,
-                });
-            } catch {
-                /* 不可识别的性能条目不进入批次 */
-            }
-        }
-    });
+    let observer;
     try {
+        observer = new runtime.PerformanceObserver((list) => {
+            for (const timing of list.getEntries()) {
+                try {
+                    if (
+                        timing.initiatorType !== "css" ||
+                        !(timing.responseStatus >= 200 && timing.responseStatus < 600)
+                    )
+                        continue;
+                    const { hostname: host, pathname: path, protocol, port } = new URL(timing.name);
+                    if (protocol !== "https:" || port || !/^(cdn|img|icon|www)\.jx3box\.com$/.test(host)) continue;
+                    if (
+                        path.length > 512 ||
+                        !/^\/(?:[A-Za-z0-9_@.-]+\/){0,18}[A-Za-z0-9_@.-]+\.(?:png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|otf|eot)$/i.test(
+                            path
+                        ) ||
+                        /token|password|cookie|secret|authorization|bearer|eyJ[\w-]+\.|[\w.-]+@[\w.-]+\.[a-z]{2,}|(?:^|\D)1[3-9]\d{9}(?:\D|$)/i.test(
+                            path
+                        )
+                    )
+                        continue;
+                    if (timing.responseStatus >= 300 && timing.responseStatus < 400 && timing.responseStatus !== 304)
+                        continue;
+                    const type = /\.(?:woff2?|ttf|otf|eot)$/i.test(path) ? "font" : "background";
+                    receive({
+                        asset: {
+                            host,
+                            path,
+                            type,
+                            status: timing.responseStatus,
+                            duration_ms: Math.min(86400000, Math.ceil(timing.duration)),
+                        },
+                        ok: timing.responseStatus < 300 || timing.responseStatus === 304,
+                    });
+                } catch {
+                    /* 不可识别的性能条目不进入批次 */
+                }
+            }
+        });
         observer.observe({ type: "resource", buffered: true });
     } catch {
-        observer.disconnect();
+        observer?.disconnect();
+        return () => {};
     }
     return () => observer.disconnect();
+}
+
+// 只接受 Error 对象。日志文本、响应和附加参数都不进入遥测，卸载时尊重后续安装的包装器。
+export function observeConsole(runtime, capture) {
+    const target = runtime.console;
+    const previous = target?.error;
+    if (typeof previous !== "function") return () => {};
+    let running = false;
+    function report(...args) {
+        if (running) return;
+        running = true;
+        try {
+            try {
+                for (const value of args) {
+                    if (value instanceof Error || (runtime.Error && value instanceof runtime.Error))
+                        capture(value, { source: "console" });
+                }
+            } catch {
+                // 用户对象可能含抛错的 getter，原始控制台行为仍需执行。
+            }
+            return previous.apply(this, args);
+        } finally {
+            running = false;
+        }
+    }
+    try {
+        target.error = report;
+    } catch {
+        return () => {};
+    }
+    return () => {
+        if (target.error === report) target.error = previous;
+    };
 }

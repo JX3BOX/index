@@ -2,7 +2,9 @@
 
 ## feat/openai-search 分支
 
-当前分支用 service-cms 的 POST /api/cms/search/ai 选择工具。以下本地模型方案保留作历史对照。页面不加载模型和 WASM，不清除原有 OPFS 缓存。
+当前游客和登录用户的「全部」统一使用 GS，所有页签均在主动提交和首次带词导航时异步调用 POST /api/cms/search/demand。同词重复提交逐次计数，筛选、翻页、刷新、前进后退、Mock 和埋点预览不上报。恢复 AI 时调整 Index.vue 的 resultQuery，不改变需求统计。
+
+暂停前用 service-cms 的 POST /api/cms/search/ai 选择工具。以下本地模型方案保留作历史对照。页面不加载模型和 WASM，不清除原有 OPFS 缓存。
 
 登录用户的「全部」将不超过 128 字的问题和客户端提交到 CMS。每次独立检索。第一轮由 GPT-6 Luna 返回意图和 1 到 3 个工具的参数，CMS 查询公开接口。查找、列表、统计、导航、字段查询直接使用模板。只有讲解、对比在资料充分时进行第二轮归纳，分别最多提交 4 条、6 条摘录。
 

@@ -97,6 +97,7 @@ import { Expand } from "@element-plus/icons-vue";
 import { isTrackingPreview } from "@jx3box/jx3box-common/js/page-tracking";
 import CommonHeader from "@/components/IndexHeader";
 import Top from "./Top.vue";
+import { reportSearchDemand } from "@/service/search";
 import Spark from "./Spark.vue";
 import Sidebar from "./Sidebar.vue";
 import Search from "./Search.vue";
@@ -159,8 +160,8 @@ export default {
             return { q: this.q, type: this.type, scope: this.scope, client: this.siteClient };
         },
         resultQuery() {
-            // 游客的地址和历史仍是「全部」，只切换实际执行的检索。
-            return !this.loggedIn && this.type === "all" ? { ...this.query, type: "classic" } : this.query;
+            // 暂时统一用旧版检索「全部」，保留原页签、地址和历史。
+            return this.type === "all" ? { ...this.query, type: "classic" } : this.query;
         },
         home() {
             return !this.q && !this.mock;
@@ -171,6 +172,7 @@ export default {
         this.history.sync();
         // 公共头通过 GET 表单打开搜索页，刷新与前进后退不重复添加。
         if (!this.mock && this.q && performance.getEntriesByType("navigation")[0]?.type === "navigate") {
+            this.reportSearch();
             this.history.change("add", this.query);
         }
         window.addEventListener("popstate", this.syncLocation);
@@ -187,6 +189,9 @@ export default {
         window.removeEventListener("focus", this.refreshHistory);
     },
     methods: {
+        reportSearch() {
+            if (this.q && !this.mock && !this.trackingPreview) reportSearchDemand(this.q).catch(() => {});
+        },
         leaveRow,
         sparkleRow(event) {
             sparkle(event, this.$refs.stars);
@@ -251,11 +256,14 @@ export default {
         navigate(change) {
             if (historyOwner() !== this.history.owner) this.refreshHistory();
             if (!this.loggedIn && change.type === "classic") change = { ...change, type: "all" };
+            // 提交、示例、历史和页签均携带 q；相同地址再次提交也计数。分类筛选不计。
+            const submitted = Boolean(change.q || (change.type && change.type !== this.type));
             const url = searchUrl(location.href, { ...this.query, ...change }, this.siteClient);
             if (url !== location.href) {
                 window.history.pushState(null, "", url);
                 this.syncLocation();
             }
+            if (submitted) this.reportSearch();
             if (this.q && !this.mock) {
                 this.history.change("add", this.query);
             }

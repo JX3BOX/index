@@ -32,6 +32,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import dayjs from "@/utils/day";
 import { getHomeReputation, getItems } from "@/service/spider";
 import { extractTextContent, iconLink } from "@jx3box/jx3box-common/js/utils";
@@ -105,6 +106,7 @@ export default {
                         return;
                     }
                 } catch (err) {
+                    captureException(err, { action: "load_list" });
                     console.warn("[reputation] failed to parse cache", err);
                     sessionStorage.removeItem(`index_reputation_items`);
                 }

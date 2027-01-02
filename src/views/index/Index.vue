@@ -30,6 +30,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import IndexHeader from "@/components/IndexHeader";
 import IndexLeftSidebar from "@/components/IndexLeftSidebar.vue";
 
@@ -91,7 +92,10 @@ export default {
             await this.$nextTick();
             let viewed = localStorage.getItem("new_user_guide");
             if (User.isLogin()) {
-                const result = await getMeta("new_user_guide").catch(() => null);
+                const result = await getMeta("new_user_guide").catch((error) => {
+                    captureException(error, { action: "load_list" });
+                    return null;
+                });
                 if (!result) return;
                 viewed = result.data?.data;
             }

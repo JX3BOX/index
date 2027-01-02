@@ -57,6 +57,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import Spark from "./Spark.vue";
 import { TopRight, User, Right } from "@element-plus/icons-vue";
 import { getSearchAnswer } from "@/service/search";
@@ -92,7 +93,10 @@ export default {
         const { signal } = this.controller;
         const q = this.keyword.trim();
         try {
-            const answer = q.length <= 128 ? await getSearchAnswer(q, this.client, signal).catch(() => null) : null;
+            const answer = q.length <= 128 ? await getSearchAnswer(q, this.client, signal).catch((error) => {
+                if (!signal.aborted) captureException(error, { action: "search" });
+                return null;
+            }) : null;
             signal.throwIfAborted();
             if (answer?.loginRequired) {
                 this.$emit("login-required");
@@ -121,7 +125,8 @@ export default {
                 result.summary = composeSummary(summaryChoices(result.cards, plan.author), "", plan.author, plan.type, total);
             }
             this.display(plan, result);
-        } catch {
+        } catch (error) {
+            if (!signal.aborted) captureException(error, { action: "search" });
             if (!signal.aborted && !this.cards.length) this.emptyMessage = "检索暂时不可用，请稍后重试。";
         } finally {
             this.loading = false;

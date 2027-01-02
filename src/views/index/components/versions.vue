@@ -39,6 +39,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { getDatabaseStat } from "@/service/node";
 import { moment, showRecently, showDate } from "@/utils/moment";
 
@@ -87,7 +88,8 @@ export default {
                     this.version = version;
                     this.count = count;
                 })
-                .catch(() => {
+                .catch((error) => {
+                    captureException(error, { action: "load_list" });
                     this.version = [];
                     this.count = {};
                 });

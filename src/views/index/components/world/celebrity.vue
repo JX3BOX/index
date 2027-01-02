@@ -43,6 +43,7 @@
     </div>
 </template>
 <script>
+import { captureException } from "@/utils/observability";
 // import { getCelebrities } from "@/service/node";
 import { getCelebrities } from "@/service/cms";
 import dayjs from "@/utils/day";
@@ -112,7 +113,8 @@ export default {
                     this.getList(this.currentDate);
                     this.loading = false;
                 })
-                .catch(() => {
+                .catch((error) => {
+                    captureException(error, { action: "load_list" });
                     this.loading = false;
                 });
         },

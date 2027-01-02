@@ -66,6 +66,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { resolveImagePath } from "@jx3box/jx3box-common/js/utils";
 import { getConfigBanner } from "@/service/cms";
 
@@ -136,6 +137,7 @@ export default {
                 this.active = 0;
                 this.play();
             } catch (e) {
+                captureException(e, { action: "load_list" });
                 if (requestId === this.requestId) {
                     this.banners = this.getDevMockBanners();
                     this.active = 0;

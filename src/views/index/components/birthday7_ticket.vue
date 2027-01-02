@@ -1,4 +1,5 @@
 <script setup>
+import { captureException } from "@/utils/observability";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useEventListener } from "@vueuse/core";
 import { ElMessage } from "element-plus";
@@ -54,6 +55,7 @@ async function claimGift() {
         }
         visible.value = false;
     } catch (error) {
+        captureException(error, { action: "submit" });
         const data = error?.response?.data || error?.data;
         if (Number(data?.code) === 20025) {
             ElMessage.info("你已经领过这套七周年装扮啦");

@@ -89,6 +89,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { getLink } from "@jx3box/jx3box-common/js/utils";
 import { getJokes } from "@/service/index";
 import JX3_EMOTION from "@jx3box/jx3box-emotion";
@@ -124,7 +125,8 @@ export default {
                     this.data = res.data?.data?.list || [];
                     this.render();
                 })
-                .catch(() => {
+                .catch((error) => {
+                    captureException(error, { action: "load_list" });
                     this.data = [];
                 })
                 .finally(() => {

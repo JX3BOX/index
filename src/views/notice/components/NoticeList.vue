@@ -112,6 +112,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { getPosts } from "@/service/cms";
 import dayjs from "dayjs";
 
@@ -181,7 +182,8 @@ export default {
                     this.total = res?.data?.data?.total || 0;
                     this.pages = res?.data?.data?.pages || 1;
                 })
-                .catch(() => {
+                .catch((error) => {
+                    captureException(error, { action: "load_list" });
                     if (requestId !== this.requestId) return;
                     this.list = [];
                     this.total = 0;
