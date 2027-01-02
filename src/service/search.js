@@ -1,5 +1,20 @@
 import { $cms, $next, $node } from "@jx3box/jx3box-common/js/api";
 
+export async function reportSearchDemand(q) {
+    await $cms({ mute: true }).post("/api/cms/search/demand", { q }, { timeout: 4000 });
+}
+
+export async function getSearchAnswer(q, client, signal) {
+    try {
+        const { data } = await $cms({ mute: true }).post("/api/cms/search/ai", { q, client }, { signal, timeout: 22000 });
+        return data?.data;
+    } catch (error) {
+        // CMS 鉴权失败时公共请求库直接拒绝业务响应，避免继续展示登录用户的综合检索。
+        if ([-1, -3].includes(error?.data?.code) || error?.response?.status === 401) return { loginRequired: true };
+        throw error;
+    }
+}
+
 export function getNamespace(key, signal) {
     return $cms({ mute: true }).get("/api/cms/namespace/key", { params: { key }, signal });
 }

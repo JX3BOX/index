@@ -24,7 +24,6 @@
                     </template>
                 </p>
                 <p v-else-if="loading">正在查找相关资料…</p>
-                <p v-else-if="checking && !cards.length">正在本机核对检索词…</p>
                 <p v-else-if="!cards.length">{{ emptyMessage }}</p>
                 <small
                     >{{ status }}<template v-if="partial"> · 仅展示部分结果</template
@@ -42,6 +41,7 @@
         >
             <span class="u-number">{{ index + 1 }}</span>
             <div class="u-body">
+                <img v-if="card.image" class="u-cover" :src="card.image" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$event.target.hidden = true" />
                 <h3>{{ card.title }}</h3>
                 <p v-if="card.detail" :class="{ 'is-macro': /\/cast\b/i.test(card.detail) }">{{ card.detail }}</p>
                 <div class="u-meta">
@@ -59,25 +59,20 @@
 <script>
 import Spark from "./Spark.vue";
 import { TopRight, User, Right } from "@element-plus/icons-vue";
-import { infer } from "./localModel";
-import { summaryChoices, composeSummary } from "./localPlan";
-import { analyze, parsePrediction, planSearch, shouldInfer } from "./intent/plan.mjs";
-import { intentMessages, intentLimit, summaryPrompt } from "./intent/prompt.mjs";
-import { preloadGameNames } from "./intent/lexicon.mjs";
-import { retrieve } from "./localResults";
+import { getSearchAnswer } from "@/service/search";
 
 export default {
     components: { TopRight, User, Right, Spark },
     computed: {
         summaryParts() {
-            return this.summary.split(/ (\[[1-5]\])(?=[、。])/).map((text, i) => {
+            return this.summary.split(/(\[[1-5]\])/).map((text, i) => {
                 const card = i % 2 && this.cards[Number(text[1]) - 1];
                 return card ? { text: text[1], card } : { text };
             });
         },
     },
     props: { keyword: String, client: String },
-    emits: ["classic"],
+    emits: ["classic", "login-required"],
     data() {
         return {
             controller: new AbortController(),
@@ -86,7 +81,6 @@ export default {
             status: "",
             emptyMessage: "",
             loading: true,
-            checking: false,
             partial: false,
             failed: false,
         };
@@ -96,65 +90,66 @@ export default {
     },
     async mounted() {
         const { signal } = this.controller;
-        await preloadGameNames();
-        if (signal.aborted) return;
-        const facts = analyze(this.keyword, this.client);
-        const initial = planSearch(facts);
-        // 确定的专名无需等生成；自然语言先给规则结果，只有计划改变时才重新检索。
-        const question = facts.question.slice(0, 128);
-        const prediction = shouldInfer(facts)
-            ? infer(intentMessages(question, facts.lexicon), intentLimit, signal)
-                  .then(parsePrediction)
-                  .catch(() => null)
-            : null;
+        const q = this.keyword.trim();
         try {
-            let plan = initial;
-            await this.search(plan);
-            if (prediction) {
-                this.checking = true;
-                const parsed = await prediction;
-                signal.throwIfAborted();
-                const refined = planSearch(facts, parsed);
-                if (
-                    refined.type !== initial.type ||
-                    refined.keyword !== initial.keyword ||
-                    refined.author !== initial.author
-                ) {
-                    if (await this.search(refined)) plan = refined;
-                }
+            const answer = q.length <= 128 ? await getSearchAnswer(q, this.client, signal).catch(() => null) : null;
+            signal.throwIfAborted();
+            if (answer?.loginRequired) {
+                this.$emit("login-required");
+                return;
             }
-            if (this.cards.length < 2 || plan.author || plan.intent !== "question") return;
-            const choices = summaryChoices(this.cards, "");
-            const selected = await infer(summaryPrompt(question, choices), 4, signal).catch(() => "");
-            if (!signal.aborted) this.summary = composeSummary(choices, selected, "");
+            if (answer?.plan && Array.isArray(answer.cards)) {
+                this.display(answer.plan, answer);
+                return;
+            }
+            // 正常检索只用 CMS 返回的结果，降级时再加载关键词检索和游戏词表。
+            const [{ summaryChoices, composeSummary }, { analyze, planSearch }, { preloadGameNames }, { retrieve }] =
+                await Promise.all([
+                    import("./localPlan"),
+                    import("./intent/plan.mjs"),
+                    import("./intent/lexicon.mjs"),
+                    import("./localResults"),
+                ]);
+            signal.throwIfAborted();
+            await preloadGameNames();
+            signal.throwIfAborted();
+            const plan = planSearch(analyze(q, this.client));
+            const result = await retrieve(plan, signal);
+            signal.throwIfAborted();
+            if (result.cards.length) {
+                const total = plan.keyword === plan.author ? result.total : undefined;
+                result.summary = composeSummary(summaryChoices(result.cards, plan.author), "", plan.author, plan.type, total);
+            }
+            this.display(plan, result);
         } catch {
             if (!signal.aborted && !this.cards.length) this.emptyMessage = "检索暂时不可用，请稍后重试。";
         } finally {
             this.loading = false;
-            this.checking = false;
         }
     },
     methods: {
-        async search(plan) {
-            const { signal } = this.controller;
-            const result = await retrieve(plan, signal);
-            signal.throwIfAborted();
-            if (!result.cards.length && this.cards.length) return false;
+        display(plan, result) {
             this.cards = result.cards;
             this.failed = !!result.failed;
             this.partial = !!result.partial;
             this.loading = false;
-            const keyword = result.keyword || plan.keyword;
+            const tools = plan.tools?.length > 1 ? plan.tools : [{ ...plan, keyword: result.keyword || plan.keyword }];
+            const unique = (values) => [...new Set(values.filter(Boolean))].join("、");
+            const types = unique(tools.map(({ type }) => type));
+            const authors = unique(tools.map(({ author }) => author));
+            const keywords = unique(
+                tools.map(({ keyword, author, type }) => keyword !== author && keyword !== type && keyword)
+            );
             const client = plan.client === this.client ? "" : plan.client === "origin" ? "怀旧服" : "正式服";
             const period = plan.days
                 ? "近" + plan.days + "天"
                 : { last: "去年", this: "今年" }[plan.year] || (plan.year ? plan.year + "年" : "");
-            const subject = keyword !== plan.author && keyword !== plan.type && "检索词 " + keyword;
-            this.status = [client, plan.type, plan.author && "作者 " + plan.author, period, subject]
+            this.status = [client, types, authors && "作者 " + authors, period, keywords && "检索词 " + keywords]
                 .filter(Boolean)
                 .join(" · ");
-            if (this.cards.length) {
-                this.summary = composeSummary(summaryChoices(this.cards, plan.author), "", plan.author, plan.type);
+            // 确认总数为 0 时也有完整答案，不需要再显示通用的空状态。
+            if (this.cards.length || result.summary) {
+                this.summary = result.summary || "";
             } else if (this.failed) {
                 this.emptyMessage = "部分来源暂时无法访问，未找到可展示的结果。";
             } else if (result.missing === "author") {
@@ -168,7 +163,6 @@ export default {
             } else {
                 this.emptyMessage = "没有找到匹配的资料，试试更短的关键词。";
             }
-            return true;
         },
     },
 };
@@ -262,6 +256,14 @@ export default {
     }
 }
 .u-reference {
+    .u-cover {
+        float: right;
+        width: min(26%, 124px);
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+        margin: 0 0 6px 12px;
+        border-radius: 8px;
+    }
     display: grid;
     grid-template-columns: 26px minmax(0, 1fr) 16px;
     gap: 12px;

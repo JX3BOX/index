@@ -168,3 +168,43 @@ test("意图生成用当前模型的分词器判定对象结束，短专名不�
     assert.equal(shouldInfer(analyze("浮烟写的南宫伯的帖子")), false);
     assert.equal(shouldInfer(analyze("想知道捕风式的技能描述")), true);
 });
+
+test("写后直接接主题时首轮按作者和主题查论坛，不等待模型", async () => {
+    const { analyze, planSearch, shouldInfer } = await parser;
+    for (const q of ["浮烟写南宫伯的帖子", "浮烟写的南宫伯的帖子", "浮烟写关于南宫伯的帖子"]) {
+        const facts = analyze(q);
+        const plan = planSearch(facts);
+        assert.deepEqual([plan.author, plan.keyword, plan.type], ["浮烟", "南宫伯", "论坛"], q);
+        assert.equal(shouldInfer(facts), false);
+    }
+    for (const q of ["怎么写花间的攻略", "谁写南宫伯的帖子", "手写剑三的文章"]) {
+        assert.equal(analyze(q).author, "", q);
+    }
+});
+
+test("CMS 工具选择复用论坛筛选、客户端和时间，拒绝伪造的工具与实体", async () => {
+    const { analyze, toolPlan } = await parser;
+    const facts = analyze("近一周浮烟写南宫伯的帖子", "origin");
+    const input = { tool: "search_works", type: "论坛", keyword: "南宫伯", author: "浮烟" };
+    const plan = toolPlan(facts.question, "origin", input);
+    assert.equal(plan.queries[0].scope, "forum");
+    assert.equal(plan.client, "origin");
+    assert.equal(plan.days, 7);
+    for (const bad of [{ type: "constructor" }, { tool: "search_box" }, { author: "未提及" }, { keyword: "陌生人" }]) {
+        assert.equal(toolPlan(facts.question, "origin", { ...input, ...bad }), null);
+    }
+    const adventure = toolPlan("三山四海怎么做", "std", { tool: "search_game", type: "奇遇", keyword: "三山四海" });
+    assert.deepEqual(adventure.queries.map((item) => item.scope), ["adventure", "wiki", "article"]);
+});
+
+test("统计发帖时去掉副词，模型的作者选择无需先查本地猜测的昵称", async () => {
+    const { analyze, toolPlan } = await parser;
+    for (const word of ["总共", "一共", "累计"]) {
+        const facts = analyze("浮烟" + word + "写了哪些帖子");
+        assert.deepEqual([facts.type, facts.author, facts.keyword], ["论坛", "浮烟", "浮烟"]);
+    }
+    const facts = analyze("浮烟迄今写了哪些帖子");
+    const selected = { tool: "search_works", type: "论坛", author: "浮烟", keyword: "浮烟" };
+    assert.equal(toolPlan(facts.question, "std", selected).author, "浮烟");
+    assert.equal(toolPlan("浮烟总共写了哪些帖子", "std", selected).keyword, "浮烟");
+});

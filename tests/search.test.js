@@ -29,6 +29,86 @@ function loadSource(file, imports = {}, nodeEnv = process.env.NODE_ENV) {
 
 const { readSearch, searchUrl } = loadSource("views/search/query.js");
 
+function searchCenter(history = {}, service = {}) {
+    return loadSource("views/search/Index.vue", {
+        vue: { defineAsyncComponent: (loader) => loader },
+        vuex: { mapState: () => ({}) },
+        "@element-plus/icons-vue": {},
+        "./sparkle": {},
+        "./history": history,
+        "./query": { readSearch, searchUrl },
+        "@/service/search": service,
+    }, "production").default;
+}
+
+test("游客和登录用户的全部均使用 GS，保留原页签和查询类型", () => {
+    const box = loadSource("views/search/Search.vue", { "@element-plus/icons-vue": {} }).default;
+    const { resultQuery } = searchCenter().computed;
+    for (const loggedIn of [false, true]) {
+        const tabs = box.computed.tabs.call({ loggedIn });
+        const names = tabs.map((tab) => tab.label);
+        assert.deepEqual(names, loggedIn ? ["全部", "作品", "魔盒", "游戏", "旧版"] : ["全部", "作品", "魔盒", "游戏"]);
+        for (const type of ["all", "classic", "post", "box", "game"]) {
+            const query = readSearch("?q=南宫伯&client=origin&type=" + type);
+            const current = box.computed.current.call({ query, tabs, loggedIn });
+            assert.equal(current.type, !loggedIn && type === "classic" ? "all" : type);
+            const result = resultQuery.call({ type, loggedIn, query });
+            assert.deepEqual(result, { ...query, type: type === "all" ? "classic" : type });
+            assert.equal(query.type, type);
+        }
+    }
+});
+
+test("CMS 拒绝登录凭据时切回游客搜索，普通网络错误保留原降级策略", async () => {
+    let failure;
+    const { getSearchAnswer } = loadSource("service/search.js", {
+        "@jx3box/jx3box-common/js/api": { $cms: () => ({ post: () => Promise.reject(failure) }) },
+    });
+    for (failure of [{ data: { code: -1 } }, { data: { code: -3 } }, { response: { status: 401 } }]) {
+        assert.deepEqual(await getSearchAnswer("奇遇", "std"), { loginRequired: true });
+    }
+    failure = new Error("timeout");
+    await assert.rejects(getSearchAnswer("奇遇", "std"), /timeout/);
+});
+
+test("综合搜索同时展示对比双方，编号仍按服务端证据顺序链接，零条统计保留答案", () => {
+    const view = loadSource("views/search/LocalSearch.vue", { "@element-plus/icons-vue": {} }).default;
+    const ctx = { ...view.data(), client: "std" };
+    const cards = [{ title: "冰心入门", url: "/2" }, { title: "花间入门", url: "/1" }];
+    const tools = ["花间", "冰心"].map((keyword) => ({ type: "文章", keyword }));
+    view.methods.display.call(ctx, { ...tools[0], client: "std", tools }, { cards, summary: "先看冰心[1]，再看花间[2]。" });
+    assert.equal(ctx.status, "文章 · 检索词 花间、冰心");
+    const parts = view.computed.summaryParts.call(ctx);
+    assert.equal(parts[1].card, cards[0]);
+    assert.equal(parts[3].card, cards[1]);
+    const plan = { type: "论坛", author: "浮烟", keyword: "浮烟", client: "std" };
+    view.methods.display.call(ctx, plan, { cards: [], summary: "共找到 0 条论坛记录。", total: 0, missing: "works" });
+    assert.equal(ctx.summary, "共找到 0 条论坛记录。");
+    assert.equal(ctx.status, "论坛 · 作者 浮烟");
+    assert.equal(ctx.emptyMessage, "");
+});
+
+test("重新聚焦不重试失效会话，其他窗口重新登录、退出后同步搜索模式", () => {
+    let uid = "8";
+    const page = searchCenter({
+        isSearchLoggedIn: () => Boolean(uid),
+        historyOwner: () => uid,
+        SearchHistory: class {
+            constructor() { this.owner = uid; }
+            sync() {}
+        },
+    });
+    const ctx = { ...page.methods, loggedIn: false, history: { owner: uid, sync() {} } };
+    ctx.refreshHistory();
+    assert.equal(ctx.loggedIn, false);
+    ctx.storageChanged({ key: "token" });
+    assert.equal(ctx.loggedIn, true);
+    uid = "";
+    ctx.storageChanged({ key: "logged_in" });
+    assert.equal(ctx.loggedIn, false);
+    assert.equal(ctx.history.owner, "");
+});
+
 test("默认全部，兼容作品和用户旧链接，跨类型时丢弃不适用的筛选", () => {
     assert.deepEqual(readSearch(""), { q: "", type: "all", scope: "", client: "std" });
     for (const [old, type] of Object.entries({
@@ -820,12 +900,7 @@ test("游戏预览只显示有内容的组，完全匹配优先且保持同级�
 });
 
 test("仅顶层全部和旧版启用置顶铭牌，魔盒保留独立铭牌筛选", () => {
-    const { showNamespace } = loadSource("views/search/Index.vue", {
-        vue: { defineAsyncComponent: (loader) => loader },
-        vuex: { mapState: () => ({}) },
-        "@element-plus/icons-vue": {},
-        "./sparkle": {},
-    }, "production").default.computed;
+    const { showNamespace } = searchCenter().computed;
     for (const type of ["all", "classic"]) assert.equal(showNamespace.call({ type }), true);
     for (const type of ["game", "post", "box", "wiki", "google"]) assert.equal(showNamespace.call({ type }), false);
     assert.equal(readSearch("?type=box&scope=namespace").scope, "namespace");
@@ -1321,4 +1396,37 @@ test("模型试运行失败保留旧版，切换成功才清理专属缓存，�
         if (location) Object.defineProperty(globalThis, "location", location);
         else delete globalThis.location;
     }
+});
+
+test("所有页签同词重复提交逐次计数，筛选、预览和空词不计，统计失败不阻塞", async (t) => {
+    const calls = [];
+    const service = loadSource("service/search.js", {
+        "@jx3box/jx3box-common/js/api": {
+            $cms: () => ({
+                post(url, body) {
+                    calls.push([url, body]);
+                    return Promise.reject(new Error("offline"));
+                },
+            }),
+        },
+    });
+    const page = searchCenter({ historyOwner: () => 0 }, service);
+    const previous = { location: globalThis.location, window: globalThis.window };
+    t.after(() => Object.assign(globalThis, previous));
+    globalThis.window = { scrollTo() {}, history: { pushState() {} } };
+    for (const loggedIn of [true, false]) {
+        for (const type of ["all", "post", "box", "game", "classic", "wiki", "google"]) {
+            const query = { q: "测试", type, client: "std", scope: "" };
+            globalThis.location = { href: searchUrl("https://example.org/search", query) };
+            const vm = { ...page.methods, ...query, query, loggedIn, history: { owner: 0, change() {} }, syncLocation() {} };
+            vm.navigate({ q: query.q });
+            vm.navigate({ q: query.q });
+            vm.navigate({ scope: "author" });
+            vm.navigate({ q: "" });
+            vm.trackingPreview = true;
+            vm.navigate({ q: query.q });
+            assert.deepEqual(calls.splice(0), [1, 2].map(() => ["/api/cms/search/demand", { q: query.q }]));
+        }
+    }
+    await new Promise(resolve => setImmediate(resolve));
 });

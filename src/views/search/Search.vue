@@ -26,6 +26,7 @@
                         v-for="tab in tabs"
                         :key="tab.type"
                         class="u-tab"
+                        data-observe-action="change_tab"
                         :class="{ 'is-active': tab.type === current.type }"
                         :aria-current="tab.type === current.type ? 'page' : undefined"
                         :href="tabUrl(tab.type)"
@@ -55,6 +56,7 @@
                 <el-button
                     class="u-submit"
                     native-type="submit"
+                    data-observe-action="search"
                     type="primary"
                     aria-label="搜索"
                     title="回车搜索，Shift + 回车换行"
@@ -122,14 +124,20 @@ export default {
     props: {
         query: { type: Object, required: true },
         home: Boolean,
+        loggedIn: Boolean,
     },
     emits: ["navigate"],
     data() {
-        return { input: this.query.q, tabs };
+        return { input: this.query.q };
     },
     computed: {
+        tabs() {
+            return this.loggedIn ? tabs : tabs.filter((tab) => tab.type !== "classic");
+        },
         current() {
-            return tabs.find((tab) => tab.type === this.query.type) || tabs[tabs.length - 1];
+            // 游客从旧链接或历史进入 type=classic 时仍高亮「全部」。
+            const fallback = this.loggedIn ? tabs[tabs.length - 1] : tabs[0];
+            return this.tabs.find((tab) => tab.type === this.query.type) || fallback;
         },
     },
     watch: {
