@@ -13,35 +13,11 @@ assert(
     cmsService.includes("/api/cms/user/decoration/v2"),
     "CMS user decoration service should use the v2 decoration endpoint"
 );
-assert(
-    welcome.includes('subtype: "pc_calendar"'),
-    "Welcome calendar decoration request should target the pc_calendar subtype"
-);
-assert(
-    welcome.includes("backgroundPosition"),
-    "Welcome picture style should bind the decoration background position"
-);
-assert(
-    welcome.includes("resolveDecorationImage"),
-    "Welcome decoration should resolve the v2 image field directly"
-);
-assert(
-    welcome.includes("resolveDecorationPosition"),
-    "Welcome decoration should map v2 position values to CSS background-position"
-);
-assert(
-    welcome.includes("resolveDecorationItem"),
-    "Welcome decoration should select image and position from the v2 decoration array payload"
-);
-assert(
-    welcome.includes("Array.isArray(decoration?.decorations)"),
-    "Welcome decoration should support decorations as an array"
-);
-assert(
-    welcome.includes("DEFAULT_DECORATION_IMAGE"),
-    "Welcome decoration should keep an explicit local default image"
-);
-assert(
-    welcome.includes("applyDefaultDecoration"),
-    "Welcome decoration should explicitly fall back to the local default when no remote image exists"
-);
+// 欢迎位优先展示日历横幅，缺少有效横幅时回退到皮肤。皮肤选择规则见 index-welcome-skin.test.js。
+assert(welcome.includes('subtype: "calendar"'), "Welcome should request calendar banners");
+assert(welcome.includes("list.filter((item) => item?.img)"), "Ignore banners without images");
+assert.match(welcome, /if \(!this\.banners\.length\)\s*{\s*this\.loadCalendarSkin\(\)/);
+assert.match(welcome, /\.catch\(\(\) => {\s*this\.banners = \[\];\s*this\.loadCalendarSkin\(\)/);
+assert(welcome.includes("Array.isArray(row?.skins)"), "Support nested skin arrays");
+assert(welcome.includes("this.selectSkinPart(skins, PC_CALENDAR_SUBTYPE)"), "Select the calendar skin");
+assert.match(welcome, /\.catch\(\(\) => {\s*this\.bg = DEFAULT_CALENDAR_SKIN/);
