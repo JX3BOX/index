@@ -1,42 +1,23 @@
 <template>
-	<footer class="m-footer">
-		&copy;
-		<a :href="homepage" target="_blank">JX3BOX.COM</a>
-		<a class="u-feedback" :href="feedback" target="_blank">❤ 反馈建议</a>
-	</footer>
+    <footer class="m-search-footer">
+        <a href="/dashboard/feedback" target="_blank" rel="noopener noreferrer">
+            <el-icon><ChatDotSquare /></el-icon>
+            反馈建议
+            <el-icon class="u-external" aria-hidden="true"><TopRight /></el-icon>
+        </a>
+        <button v-if="closable" type="button" class="u-rail-button" aria-label="收起侧栏" title="收起侧栏" @click="$emit('close')">
+            <el-icon><Fold /></el-icon>
+        </button>
+    </footer>
 </template>
 
 <script>
-import jx3box from "@jx3box/jx3box-common/data/jx3box";
-const { __Root, feedback } = jx3box;
+import { ChatDotSquare, Fold, TopRight } from "@element-plus/icons-vue";
+
 export default {
-	name: "Bottom",
-	data: function () {
-		return {
-			homepage: __Root,
-			feedback: __Root + "dashboard/feedback/",
-		};
-	},
+    name: "SearchFooter",
+    components: { ChatDotSquare, Fold, TopRight },
+    props: { closable: Boolean },
+    emits: ["close"],
 };
 </script>
-
-<style lang="less">
-@import "@/assets/css/search/var.less";
-
-.m-footer {
-	font-size: 12px;
-	color: @gray;
-	margin-top: @space;
-
-	a {
-		color: @gray;
-		&:hover {
-			color: @pink;
-		}
-	}
-
-	.u-feedback {
-		float: right;
-	}
-}
-</style>

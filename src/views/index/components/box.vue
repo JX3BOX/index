@@ -234,10 +234,9 @@ export default {
     },
     methods: {
         buildRawData(raw, isPro = false) {
-            const client = location.href.includes("origin") ? "origin" : "std";
             const source = Array.isArray(raw) ? raw : box;
             const default_data = source.filter(
-                (item) => (item.client === "all" || item.client === client) && (!item.pro_only || isPro)
+                (item) => (item.client === "all" || item.client === this.client) && (!item.pro_only || isPro)
             );
             this.default_data = default_data;
             this.data = [...default_data];

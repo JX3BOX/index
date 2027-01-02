@@ -1,6 +1,7 @@
+import store from "@/store";
 import { $node } from "@jx3box/jx3box-common/js/api";
 
-function getDatabaseStat({ client = 'std' } = {}) {
+function getDatabaseStat({ client = store.state.client } = {}) {
     return $node().get(`/`, {
         params: {
             client
@@ -8,7 +9,7 @@ function getDatabaseStat({ client = 'std' } = {}) {
     });
 }
 
-function getCelebrities({ client = 'std' } = {}) {
+function getCelebrities({ client = store.state.client } = {}) {
   return $node().get(`/celebrities`, {
       params: {
           client

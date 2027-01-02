@@ -34,7 +34,7 @@ export default {
         },
         client: {
             type: String,
-            default: "std",
+            required: true,
         },
     },
     data() {
@@ -55,10 +55,10 @@ export default {
         // 获取福缘宠物
         loadPetLucky: function () {
             getPetLucky().then((res) => {
-                let data = res.data.std;
+                let data = res.data[this.client];
                 let dateIndex = dayjs.tz(this.date).format("MDD");
                 let ids = data[dateIndex];
-                getPets(ids).then((res) => {
+                getPets(ids, this.client).then((res) => {
                     this.luckyList = res.data.list;
                 });
             });

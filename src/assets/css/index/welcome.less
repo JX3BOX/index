@@ -6,6 +6,15 @@
         left: 110%;
     }
 }
+@keyframes welcome-arrow-drop {
+    45% {
+        transform: translateY(2px);
+    }
+    75% {
+        transform: translateY(-0.6px);
+    }
+}
+
 .m-welcome {
     height: 110px;
     .pr;
@@ -62,67 +71,66 @@
         object-fit: cover;
     }
 
-    .u-download-badge {
+    .u-download-actions {
         .pa;
         top: 9px;
         right: 9px;
         z-index: 8;
         display: flex;
         align-items: center;
-        width: 28px;
-        height: 28px;
-        padding: 0;
-        box-sizing: border-box;
-        overflow: hidden;
-        border: 1px solid rgba(255, 255, 255, 0.42);
         border-radius: 999px;
-        color: #fff;
-        background: rgba(15, 23, 42, 0.68);
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
-        backdrop-filter: blur(7px);
+        background: rgba(255, 255, 255, 0.84);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 1px 5px rgba(33, 26, 62, 0.12);
+
+        &::before {
+            content: "";
+            width: 1px;
+            height: 12px;
+            background: rgba(39, 36, 60, 0.18);
+        }
+    }
+
+    .u-download-badge {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        height: 26px;
+        padding: 0 10px;
+        color: #393747;
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
         line-height: 1;
         text-decoration: none;
         white-space: nowrap;
-        transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+        transition: color 0.18s ease;
+
+        &:first-child {
+            order: -1;
+        }
+
+        &:hover,
+        &:focus-visible {
+            color: #5745dc;
+
+            @media (prefers-reduced-motion: no-preference) {
+                .u-download-arrow {
+                    animation: welcome-arrow-drop 0.45s ease-in-out;
+                }
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            transition: none;
+        }
 
         svg {
-            position: absolute;
-            top: 50%;
-            left: 50%;
             .size(14px);
-            transform: translate(-50%, -50%);
             fill: none;
             stroke: currentColor;
             stroke-width: 1.8;
             stroke-linecap: round;
             stroke-linejoin: round;
-            transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-        }
-
-        span {
-            margin-left: 27px;
-            opacity: 0;
-            transform: translateX(-3px);
-            transition: opacity 0.18s ease 0.04s, transform 0.24s ease 0.02s;
-        }
-    }
-
-    .u-download-badge.is-expanded,
-    &:hover .u-download-badge,
-    &:focus-within .u-download-badge {
-        width: 90px;
-        padding-right: 8px;
-        box-shadow: 0 6px 16px rgba(15, 23, 42, 0.3);
-
-        svg {
-            left: 14px;
-        }
-
-        span {
-            opacity: 1;
-            transform: translateX(0);
         }
     }
 
@@ -151,14 +159,6 @@
     }
     .u-hook-right {
         right: 30px;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .m-welcome .u-download-badge,
-    .m-welcome .u-download-badge svg,
-    .m-welcome .u-download-badge span {
-        transition: none;
     }
 }
 

@@ -26,7 +26,7 @@ export default {
     watch: {},
     methods: {
         toBaizhan() {
-            window.open("https://www.jx3box.com/fb/baizhan", "_blank");
+            window.open(this.$store.getters.siteRoot + "fb/baizhan", "_blank");
         },
     },
     created: function () {},

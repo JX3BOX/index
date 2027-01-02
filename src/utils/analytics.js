@@ -2,7 +2,8 @@ import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
 import { getTokenFromUrl } from "@jx3box/jx3box-common/js/utils";
 import { createIdentity } from "@jx3box/jx3box-common/js/analytics.js";
 import { createPageTracker, DEFAULT_LAYOUT_VERSION } from "@jx3box/jx3box-common/js/page-tracking.js";
-import { resolveGameClient } from "./game-client";
+import store from "@/store";
+import { isClientPreview } from "./game-client";
 import packageInfo from "../../package.json";
 
 function trimSlash(value) {
@@ -97,10 +98,8 @@ export function createIndexPageTracking(router, options = {}) {
 
     const tracker = createPageTracker({
         runtime, router, identity, endpoint: trackingBase, headersProvider, getLayoutVersion,
-        // 本地联调显式指定所模拟的注册域名；线上使用当前域名。
-        getDomain: () => ["localhost", "127.0.0.1", "[::1]", "::1"].includes(runtime.location.hostname)
-            ? (resolveGameClient(runtime) === "origin" ? "origin.jx3box.com" : "www.jx3box.com")
-            : runtime.location.hostname,
+        // 本地预览按站点客户端模拟注册域名，线上统计保留实际访问域名。
+        getDomain: () => isClientPreview(runtime) ? new URL(store.getters.siteRoot).hostname : runtime.location.hostname,
     });
     const plugin = {
         install(app) {

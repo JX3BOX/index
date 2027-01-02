@@ -127,7 +127,6 @@ export default {
             pages: 1,
             per: 10,
             index: "",
-            client: this.$store.state.client,
             search: "",
             type: "",
             buttons: [
@@ -151,7 +150,7 @@ export default {
     computed: {
         query() {
             return {
-                client: this.client,
+                client: this.$store.state.client,
                 search: this.search,
                 subtype: !this.type ? "" : this.type,
             };

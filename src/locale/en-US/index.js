@@ -11,6 +11,22 @@ export default {
             box: "JX3BOX",
         },
     },
+    vote: {
+        remaining: "{count} vote left | {count} votes left",
+        live: "Live",
+        title: "Event poll",
+        deadline: "Ends {time}",
+        empty: "No poll options to preview yet.",
+        historyError: "Couldn’t load your votes",
+        resultsError: "Voted. Results unavailable.",
+        retry: "Retry",
+        voted: "Voted",
+        success: "Vote recorded",
+        failed: "Couldn’t submit your vote. Please try again.",
+        count: "{count} vote | {count} votes",
+        voteFor: "Vote for {title}",
+        submit: "Vote",
+    },
     followus: {
         title: "Follow Us",
         bilibili: {

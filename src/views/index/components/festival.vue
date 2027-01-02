@@ -6,11 +6,9 @@
 </template>
 
 <script>
-import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
 import { getBoxCoin, getEventDetail } from "@/service/index";
 import User from "@jx3box/jx3box-common/js/user";
 
-const { __Root } = JX3BOX;
 export default {
     name: "Festival",
     data: function () {
@@ -36,7 +34,7 @@ export default {
             return !!~~this.$store.state.config.festival_test;
         },
         url() {
-            let url = `${__Root}card?uid=${User.getInfo().uid}&event_id=${this.event_id}`;
+            let url = `${this.$store.getters.siteRoot}card?uid=${User.getInfo().uid}&event_id=${this.event_id}`;
             if (this.record_id) {
                 url += `&id=${this.record_id}`;
             }

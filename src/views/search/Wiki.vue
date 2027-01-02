@@ -74,24 +74,18 @@ export default {
         appendPage: function (i) {
             this.loadData(i, true);
         },
-        showClientCls: function (client = "std") {
-            client = client || "std";
-            return "i-client-" + client;
+        showClientCls: function (client) {
+            return "i-client-" + (client || this.$store.state.client);
         },
         formatURL: function (item) {
-            item.client = item.client || 'std'
-            if(item){
-                return getPostLink(item?.type, item?.source.id || item?.source.ID, item?.client);
-            }else{
-                return ''
-            }
+            if (!item) return "";
+            return getPostLink(item.type, item.source.id || item.source.ID, item.client, this.$store.state.client);
         },
         formatDate: function (date) {
             return dateFormat(new Date(date * 1000));
         },
-        formatClient: function (val = "std") {
-            val = val || "std";
-            return __clients[val];
+        formatClient: function (val) {
+            return __clients[val || this.$store.state.client];
         },
         formatType: function (val) {
             return getTypeLabel(val) || "未知";

@@ -2,7 +2,7 @@
     <div class="p-author" :aria-busy="loading">
         <div class="m-author-intro">
             <p>{{ $t("about.author.intro") }}</p>
-            <a class="u-author-join" href="https://www.jx3box.com/dashboard/cooperation" target="_blank" rel="noopener noreferrer">
+            <a class="u-author-join" :href="$store.getters.siteRoot + 'dashboard/cooperation'" target="_blank" rel="noopener noreferrer">
                 <i class="el-icon-right"></i>
                 <span>{{ $t("about.author.join") }}</span>
             </a>
@@ -22,7 +22,7 @@
                     v-for="item in list"
                     :key="item.ID"
                     class="m-author-card"
-                    :href="`https://www.jx3box.com/author/${item.ID}`"
+                    :href="`${$store.getters.siteRoot}author/${item.ID}`"
                     target="_blank"
                     rel="noopener noreferrer"
                 >

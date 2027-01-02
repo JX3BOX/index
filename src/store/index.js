@@ -1,4 +1,4 @@
-import { resolveGameClient } from "@/utils/game-client";
+import { getClientRoot, resolveGameClient } from "@/utils/game-client";
 import { createStore } from "vuex";
 
 const store = {
@@ -32,6 +32,7 @@ const store = {
         },
     },
     getters: {
+        siteRoot: (state) => getClientRoot(state.client),
         showAlert: (state) => state.showAlert,
     },
     actions: {},

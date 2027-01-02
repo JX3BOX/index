@@ -1,6 +1,7 @@
+import store from "@/store";
 import { $cms, $team, $next, $pay } from "@jx3box/jx3box-common/js/api";
 
-function getPosts(client = "std", type, per = 5, subtype) {
+function getPosts(client = store.state.client, type, per = 5, subtype) {
     let params = {
         client: client,
         per,

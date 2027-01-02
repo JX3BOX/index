@@ -1,3 +1,4 @@
+import store from "@/store";
 import axios from "axios";
 import { $cms, $node, $next } from "@jx3box/jx3box-common/js/api";
 import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
@@ -70,7 +71,7 @@ function getPetLucky() {
     });
 }
 
-function getPets(petids, client = "std") {
+function getPets(petids, client = store.state.client) {
     return $node().get(`/pets`, {
         params: {
             ids: petids.join(","),
@@ -110,7 +111,7 @@ function getItem(item_id, client) {
     return $helper({ mute: true })(options);
 }
 // 批量获取物品
-function getItems(ids, client = "std") {
+function getItems(ids, client = store.state.client) {
     const per = ids.length || 15;
     const params = {
         client,

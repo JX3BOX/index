@@ -8,14 +8,15 @@ export default {
     methods: {
         init() {
             // Root
-            const jx3box = "https://www.jx3box.com";
+            const jx3box = this.$store.getters.siteRoot;
             const pathname = location.pathname;
             if (pathname == "/") {
                 location.href = jx3box;
+                return;
             }
 
             // Namespace
-            const bbs = jx3box + "/namespace";
+            const bbs = jx3box + "namespace";
             const api = "https://cms.jx3box.com/api/cms/namespace/key";
             const segments = pathname.split("/").filter(Boolean);
             const lastSegment = segments[segments.length - 1] || "";
@@ -36,7 +37,7 @@ export default {
                     if (data && data.code == 0) {
                         const namespace = data.data;
                         if (namespace.source_type == "team") {
-                            location.href = jx3box + "/team/org/" + namespace.source_id;
+                            location.href = jx3box + "team/org/" + namespace.source_id;
                         } else {
                             location.href = namespace.link || bbs;
                         }

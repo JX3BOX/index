@@ -13,7 +13,6 @@ Object.keys(moduleFiles).forEach((path) => {
 // 2.Store
 const store = {
     state: () => ({
-        client: "std",
         server: "",
         config: {},
         timezone: "Asia/Shanghai",

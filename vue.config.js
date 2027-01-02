@@ -66,7 +66,7 @@ module.exports = {
 
     //⚛️ Proxy ~
     devServer: {
-        host: "localhost",
+        host: "0.0.0.0",
         // 与 @jx3box/jx3box-common/js/api.js 对齐：
         // 本地开发开启 `VUE_APP_PROXY_ENABLE=1` 后，会把请求 baseURL 切到 `${VUE_APP_PROXY_PREFIX}/${serviceKey}`
         proxy: buildEnvProxy(),
@@ -103,6 +103,12 @@ module.exports = {
 
     //❤️ Webpack configuration
     chainWebpack: (config) => {
+        // 本地模型由 devServer 静态提供，避免打进 dist 或读入 webpack 内存。
+        config.plugin("copy").tap(([options]) => {
+            options.patterns[0].globOptions.ignore.push("**/search-local/**");
+            return [options];
+        });
+
         //💝 in-line small imgs ~
         config.module.rule("images").set("parser", {
             dataUrlCondition: {

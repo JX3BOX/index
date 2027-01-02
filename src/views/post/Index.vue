@@ -25,16 +25,10 @@ export default {
         loadPost() {
             getPost(this.id).then((res) => {
                 const data = res.data.data;
-                if (data?.post_status == "migration") {
-                    location.href = getPostLink("community", data.ID, data?.client);
-                    return;
-                }
-                if (data.post_type == "post") {
-                    location.href = getPostLink("bbs", data.ID, data?.client);
-                    return;
-                }
-
-                location.href = getPostLink(data.post_type, data.ID, data?.client);
+                let type = data.post_type;
+                if (data.post_status === "migration") type = "community";
+                else if (type === "post") type = "bbs";
+                location.href = getPostLink(type, data.ID, data.client, this.$store.state.client);
             });
         },
     },

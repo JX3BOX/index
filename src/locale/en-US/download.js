@@ -4,6 +4,20 @@ export default {
         keywords: "JX3BOX download,JX3BOX App,iOS,HarmonyOS,Android",
         description: "Download the official JX3BOX app for iOS and HarmonyOS NEXT, with Android stores coming soon.",
     },
+    products: {
+        app: "JX3BOX App",
+        desktop: "JX3BOX Assistant",
+        description: "Coming soon. Stay tuned!",
+    },
+    home: {
+        title: "Use JX3BOX without a download",
+        description: "Open JX3BOX in your mobile browser and add it to your home screen for one-tap access to the web app.",
+        open: "Open JX3BOX",
+        apple: "In Safari, tap Share, choose Add to Home Screen, then tap Add.",
+        android: "Open the browser menu and choose Install app or Add to Home screen.",
+        androidNote: "Some devices or browsers only support shortcuts that open in the browser.",
+        scan: "Scan to open JX3BOX",
+    },
     hero: {
         eyebrow: "JX3BOX DOWNLOAD",
         title: "Take JX3BOX with you",

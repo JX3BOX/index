@@ -219,3 +219,41 @@ test("normalizeCommunityTopic and normalizeCommunityReply mask anonymous authors
     assert.strictEqual(normalReplyOnAnonTopic.authorName, "倾茶茶");
     assert.strictEqual(normalReplyOnAnonTopic.avatar, "avatar:https://cdn.jx3box.com/p.png");
 });
+
+test("normalizeWorkItem masks anonymous works with i18n label and default avatar", () => {
+    const ctx = createContext();
+
+    const anonWork = component.methods.normalizeWorkItem.call(ctx, {
+        ID: 111001,
+        post_type: "bbs",
+        post_title: "匿名作品测试",
+        anonymous: 1,
+        post_modified: "2026-12-06 10:00:00",
+        author_info: {
+            display_name: "神秘侠士",
+            user_avatar: "https://cdn.jx3box.com/leak.png",
+        },
+        views_count: 12,
+        comment_count: 3,
+    });
+    assert.strictEqual(anonWork.authorName, "匿名");
+    assert.strictEqual(anonWork.avatar, "avatar:default");
+
+    const normalWork = component.methods.normalizeWorkItem.call(ctx, {
+        ID: 111002,
+        post_type: "bps",
+        post_title: "公开作品测试",
+        anonymous: 0,
+        post_modified: "2026-12-06 10:05:00",
+        author_info: {
+            display_name: "秋风言",
+            user_avatar: "https://cdn.jx3box.com/author.png",
+        },
+        views_count: 0,
+        comment_count: 0,
+    });
+    assert.strictEqual(normalWork.authorName, "秋风言");
+    assert.strictEqual(normalWork.avatar, "avatar:https://cdn.jx3box.com/author.png");
+    assert.strictEqual(normalWork.viewText, "0");
+    assert.strictEqual(normalWork.replyText, "0");
+});

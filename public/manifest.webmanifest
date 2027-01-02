@@ -1,0 +1,11 @@
+{
+    "name": "剑网3魔盒",
+    "short_name": "剑网3魔盒",
+    "start_url": "/mobile",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#ffffff",
+    "icons": [
+        { "src": "./jx3box-icon-512.png", "sizes": "512x512", "type": "image/png" }
+    ]
+}

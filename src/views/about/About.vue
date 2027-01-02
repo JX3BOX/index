@@ -122,7 +122,7 @@
 <script>
 import SubNav from "./components/SubNav.vue";
 import JX3BOX from "@jx3box/jx3box-common/data/jx3box.json";
-import CommonHeader from "@jx3box/jx3box-ui/src/CommonHeader.vue";
+import CommonHeader from "@/components/IndexHeader";
 import CommonFooter from "@jx3box/jx3box-ui/src/CommonFooter.vue";
 import User from "@jx3box/jx3box-common/js/user";
 import cubeIcon from "@/assets/img/about/cube.svg";
@@ -153,7 +153,7 @@ export default {
                     key: "join",
                     labelKey: "about.mobile.join",
                     value: "",
-                    link: "https://www.jx3box.com/notice/21899",
+                    link: this.$store.getters.siteRoot + "notice/21899",
                 },
                 {
                     key: "beian",

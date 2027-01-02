@@ -45,7 +45,7 @@ export default {
     },
     computed: {
         client: function () {
-            return this.$store.state.client || "std";
+            return this.$store.state.client;
         },
         storeServer: function () {
             return (this.$store && this.$store.state && this.$store.state.server) || "";

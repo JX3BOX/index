@@ -11,6 +11,22 @@ export default {
             box: "JX3BOX",
         },
     },
+    vote: {
+        remaining: "Còn {count} phiếu",
+        live: "Đang diễn ra",
+        title: "Bình chọn",
+        deadline: "Hết hạn {time}",
+        empty: "Chưa có lựa chọn bình chọn để xem trước.",
+        historyError: "Không tải được lịch sử bình chọn",
+        resultsError: "Đã bình chọn. Chưa cập nhật kết quả.",
+        retry: "Thử lại",
+        voted: "Đã bình chọn",
+        success: "Bình chọn thành công",
+        failed: "Bình chọn thất bại. Vui lòng thử lại.",
+        count: "{count} phiếu",
+        voteFor: "Bình chọn cho {title}",
+        submit: "Bình chọn",
+    },
     followus: {
         title: "Theo dõi",
         bilibili: {

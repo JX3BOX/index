@@ -19,11 +19,13 @@
 </template>
 
 <script>
+import CommonHeader from "@/components/IndexHeader";
 import IndexLeftSidebar from "@/components/IndexLeftSidebar.vue";
 
 export default {
     name: "Notice",
     components: {
+        CommonHeader,
         IndexLeftSidebar,
     },
 };
