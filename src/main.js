@@ -5,6 +5,8 @@ const app = createApp(App);
 
 // 2.Router
 import router from "./router";
+import { installIndexObserver } from "@/utils/observability";
+const observer = installIndexObserver(app, router);
 app.use(router);
 
 // 3.Store
@@ -84,9 +86,7 @@ import { createIndexPageTracking } from "@/utils/analytics";
 const { plugin: pageTrackingPlugin } = createIndexPageTracking(router);
 if (pageTrackingPlugin) app.use(pageTrackingPlugin);
 
-// 7.2 前端异常与接口健康（仅 production 构建显式开启）
-import { installIndexObserver } from "@/utils/observability";
-installIndexObserver(app, router);
 
 // Final.Mount DOM
 app.mount("#app");
+observer?.mounted();

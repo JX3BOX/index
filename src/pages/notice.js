@@ -1,3 +1,4 @@
+import { installIndexObserver } from "@/utils/observability";
 import { createApp } from "vue";
 import Notice from "../views/notice/Notice";
 
@@ -24,6 +25,7 @@ import * as ElementPlusIconsVue from "@element-plus/icons-vue";
 import "@/assets/css/tailwind.css";
 
 const app = createApp(Notice);
+const observer = installIndexObserver(app, router);
 
 app.use(router);
 app.use(store);
@@ -69,3 +71,4 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
 }
 
 app.mount("#app");
+observer?.mounted();

@@ -31,7 +31,7 @@
             <p>{{ $t("notice.single.loadError") }}</p>
             <button type="button" @click="load">{{ $t("notice.retry") }}</button>
         </section>
-        <article class="m-notice-detail__article bg-white rounded-xl shadow-sm overflow-hidden" v-else>
+        <article :data-observe-post="post.ID || post.id" class="m-notice-detail__article bg-white rounded-xl shadow-sm overflow-hidden" v-else>
             <header class="m-notice-detail__header article-header-bg text-white px-8 py-7 md:px-10 md:py-8">
                 <div class="m-notice-detail__headline flex items-center gap-4 mb-10">
                     <button

@@ -1,3 +1,4 @@
+import { installIndexObserver } from "@/utils/observability";
 import { createApp } from "vue";
 import ElementPlus from "element-plus";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
@@ -21,6 +22,7 @@ import store from "@/store";
 import App from "@/views/about/About.vue";
 
 const app = createApp(App);
+const observer = installIndexObserver(app, router);
 
 app.use(router);
 app.use(store);
@@ -66,3 +68,4 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
 }
 
 app.mount("#app");
+observer?.mounted();

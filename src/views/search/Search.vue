@@ -26,6 +26,7 @@
                         v-for="tab in tabs"
                         :key="tab.type"
                         class="u-tab"
+                        data-observe-action="change_tab"
                         :class="{ 'is-active': tab.type === current.type }"
                         :aria-current="tab.type === current.type ? 'page' : undefined"
                         :href="tabUrl(tab.type)"
@@ -55,6 +56,7 @@
                 <el-button
                     class="u-submit"
                     native-type="submit"
+                    data-observe-action="search"
                     type="primary"
                     aria-label="搜索"
                     title="回车搜索，Shift + 回车换行"
