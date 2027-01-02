@@ -1,6 +1,8 @@
+import { installIndexObserver } from "@/utils/observability";
 import { createApp } from "vue";
 import App from "@/views/search/Index.vue";
 const app = createApp(App);
+const observer = installIndexObserver(app, null);
 
 import ElementPlus from "element-plus";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
@@ -27,3 +29,4 @@ app.use(JX3BOX_UI);
 app.use(ElementPlus, { locale: zhCn });
 
 app.mount("#app");
+observer?.mounted();

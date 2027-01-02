@@ -51,8 +51,11 @@ const commonDomains = require("@jx3box/jx3box-common/data/jx3box.json");
 const postcssConfig = path.resolve(__dirname, "./postcss.config.js");
 const tailwindEntry = path.resolve(__dirname, "./src/assets/css/tailwind.css");
 
+const privateMaps = require("./build/private-maps").configure(pages, process.env.VUE_APP_CMS_API || commonDomains.__cms);
+
 module.exports = {
     productionSourceMap: false,
+    ...(privateMaps ? { crossorigin: "anonymous" } : {}),
     transpileDependencies: true,
     //❤️ define path for static files ~
     publicPath: process.env.BUILD_PREVIEW
@@ -88,16 +91,6 @@ module.exports = {
                     quietDeps: true,
                 },
             },
-        },
-    },
-
-    // 过滤依赖包里的已知兼容性 warning（不影响运行，但会刷屏）
-    configureWebpack: {
-        plugins: [new webpack.NormalModuleReplacementPlugin(/^\.\/utils\/client-stat$/, (resource) => {
-            if (resource.context.includes("jx3box-ui")) resource.request = path.resolve(__dirname, "src/utils/preview-client-stat.js");
-        })],
-        stats: {
-            warningsFilter: [/node_modules[\\\\/]+@jx3box[\\\\/]+jx3box-common[\\\\/]+/],
         },
     },
 
@@ -181,7 +174,12 @@ module.exports = {
     },
 
     configureWebpack: {
+        ...(privateMaps ? {devtool: "hidden-source-map", output: { crossOriginLoading: "anonymous" }} : {}),
         plugins: [
+            ...(privateMaps ? [privateMaps] : []),
+            new webpack.NormalModuleReplacementPlugin(/^\.\/utils\/client-stat$/, (resource) => {
+                if (resource.context.includes("jx3box-ui")) resource.request = path.resolve(__dirname, "src/utils/preview-client-stat.js");
+            }),
             new webpack.DefinePlugin({
                 // 全局注入，用于 JS 或其他代码中
                 __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,

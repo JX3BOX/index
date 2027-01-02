@@ -3,6 +3,7 @@
 </template>
 
 <script>
+import { observeFetch } from "@/utils/observability";
 export default {
     name: "Jx3",
     methods: {
@@ -26,8 +27,8 @@ export default {
                 return;
             }
 
-            fetch(`https://next2.jx3box.com/api/summary-any/namespace-${key}`);
-            fetch(`${api}?key=${key}`)
+            observeFetch(`https://next2.jx3box.com/api/summary-any/namespace-${key}`, "next", "/api/summary-any/:id");
+            observeFetch(`${api}?key=${key}`, "cms", "/api/cms/namespace/key")
                 .then((res) => {
                     return res.json();
                 })

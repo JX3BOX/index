@@ -25,20 +25,18 @@ assert(require("semver").satisfies(installedCommon.version, packageInfo.dependen
 assert(mainSource.includes("createIndexPageTracking(router)"));
 assert(mainSource.includes("if (pageTrackingPlugin) app.use(pageTrackingPlugin)"));
 assert(mainSource.includes("installIndexObserver(app, router)"));
-assert(!/^VUE_APP_OBSERVABILITY_ENABLED=1$/m.test(productionEnv));
+assert(/^VUE_APP_OBSERVABILITY_ENABLED=1$/m.test(productionEnv));
+assert(publicIndex.indexOf("errorBootstrap") < publicIndex.indexOf("clarity.ms/tag/"));
 assert(publicIndex.includes("clarity.ms/tag/"));
 assert(publicIndex.includes("hm.baidu.com/hm.js"));
 assert(publishedObserverSource.includes('sessionNamespace: "observability"'));
 assert(publishedObserverSource.includes('"jx3box:observability:error-queue:v1"'));
 assert(publishedObserverSource.includes('"jx3box:observability:http-queue:v1"'));
 
-assert(utilitySource.includes('projectKey: "index"'));
-assert(utilitySource.includes('environment: "production"'));
 assert(utilitySource.includes("setHttpObserver(observer)"));
-assert(utilitySource.includes("createVue3ErrorObserverPlugin(observer)"));
-assert(utilitySource.includes("observer.start()"));
-assert(utilitySource.includes("captureRequestErrors: false"));
-assert(!utilitySource.includes("jx3box_analytics_preview"), "preview flag must not enable or reconfigure Observer");
+assert(utilitySource.includes("isTrackingPreview(runtime)"));
+assert(utilitySource.includes("installAxiosObserver"));
+assert(utilitySource.includes("createHttpObserver"));
 assert(spiderSource.includes('serviceKey: "spider"'));
 assert.strictEqual((spiderSource.match(/telemetry: false/g) || []).length, 1);
 assert.strictEqual((cmsSource.match(/telemetry: false/g) || []).length, 1);
@@ -48,7 +46,9 @@ assert(!searchSource.includes("const gsRequest = $next"));
 for (const page of fs.readdirSync(path.join(root, "src/pages"))) {
     if (!page.endsWith(".js")) continue;
     const source = fs.readFileSync(path.join(root, "src/pages", page), "utf8");
-    assert(!source.includes("installIndexObserver"), `${page} must remain outside the first Observer rollout`);
+    assert(source.includes("installIndexObserver(app,"), page);
+    assert(source.indexOf("installIndexObserver(app,") < source.indexOf("app.mount("), page);
+    assert(source.indexOf("observer?.mounted()") > source.indexOf("app.mount("), page);
 }
 
 const compiled = transformSync(utilitySource, {
@@ -92,159 +92,257 @@ assert.strictEqual(searchModule.exports.geSearch({ q: "first" }).url, "/api/sear
 assert.strictEqual(searchModule.exports.geSearch({ q: "second" }).url, "/api/search");
 assert.strictEqual(gsFactoryCalls, 1, "GS requester should be created lazily and reused");
 
-function loadUtility(overrides = {}) {
-    const calls = [];
-    let observerOptions = null;
-    const fakeObserver = {
-        destroy() {
-            calls.push("destroy");
-        },
-        registerDisposer(disposer) {
-            calls.push("registerDisposer");
-            assert.strictEqual(typeof disposer, "function");
-        },
-        start() {
-            calls.push("start");
-            return true;
-        },
-    };
-    Object.assign(fakeObserver, overrides.fakeObserver || {});
-    const analytics = {
-        resolveCmsApiBase() {
-            calls.push("resolveCmsApiBase");
-            return "/api/cms";
-        },
-        resolveWebEnvironment(runtime) {
-            calls.push("resolveWebEnvironment");
-            return { client: "mobile_web", platform: runtime.testPlatform || "windows" };
-        },
-        resolveWebVersion() {
-            calls.push("resolveWebVersion");
-            return "4.0.0";
-        },
-    };
-    const moduleMocks = {
-        "@jx3box/jx3box-common/js/observability.js": {
-            createClientObserver(options) {
-                calls.push("createClientObserver");
-                observerOptions = options;
-                return fakeObserver;
-            },
-            createVue3ErrorObserverPlugin(observer) {
-                calls.push("createVue3ErrorObserverPlugin");
-                assert.strictEqual(observer, fakeObserver);
-                return "vue-observer-plugin";
-            },
-        },
-        "@jx3box/jx3box-common/js/api.js": {
-            setHttpObserver(observer) {
-                calls.push("setHttpObserver");
-                assert.strictEqual(observer, fakeObserver);
-                return () => calls.push("unregisterHttpObserver");
-            },
-        },
-        "@/service/spider": {
-            observeSpiderRequests(observer) {
-                calls.push("observeSpiderRequests");
-                assert.strictEqual(observer, fakeObserver);
-            },
-        },
-        "./analytics": analytics,
-        "@jx3box/jx3box-common/js/page-tracking.js": { isTrackingPreview: (runtime) => runtime?.location?.search === "?jx3box_analytics_preview=1" },
-        ...(overrides.moduleMocks || {}),
-    };
-    const utilityModule = { exports: {} };
-    vm.runInNewContext(`(function (require, module, exports) { ${compiled}\n})`, {
-        window: overrides.window || {},
-        process: {
-            env: {
-                NODE_ENV: overrides.nodeEnv || "production",
-                VUE_APP_OBSERVABILITY_ENABLED: overrides.enabledFlag || "1",
-            },
-        },
-        console,
-        Set,
-    })((id) => {
-        if (!Object.prototype.hasOwnProperty.call(moduleMocks, id)) throw new Error(`Unexpected import: ${id}`);
-        return moduleMocks[id];
-    }, utilityModule, utilityModule.exports);
+const test = require("node:test");
+const { randomUUID } = require("node:crypto");
+const bootstrap = require("../build/error-bootstrap");
+const release = "index.1798797000000.0123456789ab";
+const base = "https://cms.jx3box.com/api/cms/system/stat";
+const tick = () => new Promise(setImmediate);
 
-    return {
-        calls,
-        fakeObserver,
-        getObserverOptions: () => observerOptions,
-        utility: utilityModule.exports,
+function setup({ preview = false, enabled = true, sample = 100, fail = false, api = false } = {}) {
+    const tasks = new Map(),
+        listeners = new Map(),
+        values = new Map(),
+        requests = [],
+        metrics = [];
+    const storage = {
+        getItem: (k) => values.get(k) || null,
+        setItem: (k, v) => values.set(k, String(v)),
+        removeItem: (k) => values.delete(k),
     };
+    function target(key) {
+        return {
+            addEventListener(name, fn) {
+                listeners.set(key + name, fn);
+            },
+            removeEventListener(name, fn) {
+                if (listeners.get(key + name) === fn) listeners.delete(key + name);
+            },
+        };
+    }
+    let timer = 0;
+    const runtime = {
+        ...target(""),
+        document: { ...target("document:"), hidden: false, getElementById: () => ({ innerText: "首页" }) },
+        location: { href: "https://www.jx3box.com/", search: preview ? "?jx3box_analytics_preview=1" : "" },
+        navigator: { onLine: true },
+        crypto: { randomUUID },
+        localStorage: storage,
+        sessionStorage: storage,
+        Promise,
+        setTimeout(fn, ms) {
+            tasks.set(++timer, { fn, ms });
+            return timer;
+        },
+        clearTimeout(id) {
+            tasks.delete(id);
+        },
+        setInterval() {
+            return ++timer;
+        },
+        clearInterval() {},
+        async fetch(url, opts) {
+            const payload = opts.body && JSON.parse(opts.body);
+            requests.push({ url, payload });
+            if (!payload) {
+                if (fail) throw Error("configuration unavailable");
+                return {
+                    ok: true,
+                    json: async () => ({ code: 0, data: { enabled, sample_percent: sample, api_enabled: api } }),
+                };
+            }
+            return {
+                ok: true,
+                json: async () => ({
+                    code: 0,
+                    data: {
+                        status: "accepted",
+                        items: payload.events?.map((event) => ({
+                            event_id: event.event_id,
+                            status: "accepted",
+                        })),
+                    },
+                }),
+            };
+        },
+    };
+    const modules = {
+        "@jx3box/jx3box-common/js/api.js": { setHttpObserver: () => () => {} },
+        "@/service/spider": { observeSpiderRequests: () => () => {} },
+        "./analytics": {
+            resolveCmsApiBase: () => base.replace("/system/stat", ""),
+            resolveWebVersion: () => "4.0.0",
+            resolveWebEnvironment: () => ({ client: "mobile_web", platform: "ios" }),
+            createHeadersProvider: () => () => ({}),
+        },
+        "@jx3box/jx3box-common/js/observability.js": {
+            ...require("@jx3box/jx3box-common/js/observability.js"),
+            createHttpObserver: () => ({ start() {}, destroy() {}, recordHttp: (entry) => metrics.push(entry) }),
+        },
+    };
+    function load(code) {
+        const result = {};
+        vm.runInNewContext("(function(require,exports){" + code + "\n})", {
+            window: runtime,
+            console,
+            URL,
+            AbortController,
+            Blob,
+            process: { env: { NODE_ENV: "production", VUE_APP_OBSERVABILITY_ENABLED: "1" } },
+        })((id) => modules[id] || require(id), result);
+        return result;
+    }
+    for (const name of ["queue", "diagnostics"]) {
+        const code = fs.readFileSync(path.join(root, "src/utils/exception", name + ".js"), "utf8");
+        modules["./exception/" + name] = load(
+            transformSync(code, { babelrc: false, configFile: false, plugins: [transformModulesCommonjs] }).code
+        );
+    }
+    const sdk = load(compiled);
+    const app = {
+        config: {},
+        use(plugin) {
+            plugin.install(this);
+        },
+    };
+    const boot = () => bootstrap(runtime, runtime.document, { base, release, entry: "index" });
+    const install = () => sdk.installIndexObserver(app, null, { runtime });
+    const events = () => requests.flatMap((r) => r.payload?.events || []);
+    return { sdk, runtime, app, boot, install, tasks, listeners, requests, values, events, metrics };
 }
 
-const disabled = loadUtility({ enabledFlag: "0" });
-assert.strictEqual(disabled.utility.createIndexObserver({}, { runtime: {} }), null);
-assert.deepStrictEqual(disabled.calls, [], "disabled Observer must not inspect UA/version or create resources");
-
-const development = loadUtility({ nodeEnv: "development", enabledFlag: "1" });
-assert.strictEqual(development.utility.createIndexObserver({}, { runtime: {} }), null);
-assert.deepStrictEqual(development.calls, [], "non-production builds must stay disabled");
-
-const enabled = loadUtility();
-const router = { name: "router" };
-const runtime = { testPlatform: "windows" };
-assert.strictEqual(
-    enabled.utility.createIndexObserver(router, { runtime, enabled: true, environment: "production" }),
-    enabled.fakeObserver
-);
-const options = enabled.getObserverOptions();
-assert.strictEqual(options.enabled, true);
-assert.strictEqual(options.projectKey, "index");
-assert.strictEqual(options.environment, "production");
-assert.strictEqual(options.release, "4.0.0");
-assert.strictEqual(options.webVersion, "4.0.0");
-assert.strictEqual(options.client, "pc_web");
-assert.strictEqual(options.platform, "windows");
-assert.strictEqual(options.router, router);
-assert.strictEqual(options.errorEndpoint, "/api/cms/system/stat/errors/batch");
-assert.strictEqual(options.metricEndpoint, "/api/cms/system/stat/api-metrics/batch");
-assert.strictEqual(options.captureWindow, true);
-assert.strictEqual(options.captureRequestErrors, false);
-
-const mobilePlatform = loadUtility();
-const mobileEnvironment = mobilePlatform.utility.resolveIndexObserverEnvironment({ testPlatform: "ios" });
-assert.strictEqual(mobileEnvironment.client, "pc_web");
-assert.strictEqual(mobileEnvironment.platform, "unknown");
-
-const installed = loadUtility();
-const app = {
-    use(plugin) {
-        installed.calls.push(`app.use:${plugin}`);
-    },
-};
-assert.strictEqual(
-    installed.utility.installIndexObserver(app, router, {
-        runtime,
-        enabled: true,
-        environment: "production",
-    }),
-    installed.fakeObserver
-);
-assert(installed.calls.includes("setHttpObserver"));
-assert(installed.calls.includes("observeSpiderRequests"));
-assert(installed.calls.includes("createVue3ErrorObserverPlugin"));
-assert(installed.calls.includes("app.use:vue-observer-plugin"));
-assert(installed.calls.includes("start"));
-
-const failedInstall = loadUtility();
-assert.strictEqual(
-    failedInstall.utility.installIndexObserver(
-        {
-            use() {
-                throw new Error("host plugin failure");
-            },
+test("生产启用，预览、开发版和无引导脚本页面保持静默", () => {
+    const env = setup({ preview: true });
+    env.boot();
+    assert.equal(env.install(), null);
+    assert.equal(env.runtime.__JX_ERROR_BOOT__, undefined);
+    assert.equal(env.requests.length, 0);
+    assert.equal(env.sdk.isIndexObserverEnabled({ enabled: true, environment: "development" }), false);
+    assert.equal(env.sdk.isIndexObserverEnabled({ enabled: false }), false);
+    assert.equal(setup().install(), null);
+});
+test("配置不可用、关闭或未命中稳定采样时移除捕获器并丢弃缓存", async () => {
+    for (const opts of [{ fail: true }, { enabled: false }, { sample: 30 }]) {
+        const env = setup(opts);
+        env.values.set("jx3box:observability:sample", "0.8");
+        env.boot();
+        env.install();
+        env.listeners.get("error")({ target: env.runtime, error: new Error("private") });
+        await tick();
+        assert.equal(env.requests.length, 1);
+        assert.equal(env.listeners.size, 0);
+        assert.equal(env.app.config.errorHandler, undefined);
+        assert.equal(env.values.size, 1);
+    }
+});
+test("入口脚本不可用仍有白屏上报，过滤地址参数和预加载资源", async () => {
+    const env = setup();
+    env.boot();
+    const dispatch = env.listeners.get("error");
+    for (let i = 0; i < 105; i++)
+        dispatch({ target: { tagName: "IMG", src: "https://img.jx3box.com/upload/" + i + ".jpg" } });
+    dispatch({
+        target: { tagName: "SCRIPT", src: "https://cdn.jx3box.com/static/index/js/index.abcdef12.js?token=private" },
+    });
+    dispatch({
+        target: env.runtime,
+        error: new SyntaxError("private"),
+        filename: "https://cdn.jx3box.com/static/index/js/index.abcdef12.js?private=token",
+        lineno: 3,
+        colno: 401,
+    });
+    dispatch({ target: { tagName: "LINK", rel: "preload", href: "https://cdn.jx3box.com/static/index/app.css" } });
+    await tick();
+    [...env.tasks.values()].find((t) => t.ms === 15000).fn();
+    assert.deepEqual(
+        env.events().map((e) => e.source),
+        ["startup", "resource", "window_error"]
+    );
+    assert.equal(env.events()[2].diagnostic.frames[0].column, 401);
+    assert.equal(env.events()[2].error_name, "SyntaxError");
+    assert(!JSON.stringify(env.requests).includes("private"));
+    assert.equal(env.events()[0].diagnostic.stage, "html");
+});
+test("Vue、Promise、资源和运行异常合并，同一错误跨回调去重，仅保留可信帧和白名单动作", async () => {
+    const env = setup();
+    env.boot();
+    const previous = () => {};
+    env.app.config.errorHandler = previous;
+    const observer = env.install();
+    await tick();
+    observer.action("search");
+    observer.action("private");
+    const error = new TypeError("Cannot read properties of undefined (reading 'private')");
+    error.stack =
+        "at private (https://cdn.jx3box.com/static/index/js/index.abcde123.js?token=private:1:124)\nat https://example.org/private.js:3:21";
+    env.app.config.errorHandler(error, { $options: { name: "Search" } }, "render");
+    env.listeners.get("error")({ target: env.runtime, error });
+    const emit = env.listeners.get("error");
+    for (let i = 0; i < 3; i++) emit({ target: env.runtime, error: new RangeError("private") });
+    env.listeners.get("unhandledrejection")({ reason: "private" });
+    emit({
+        target: {
+            tagName: "IMG",
+            currentSrc: "https://cdn.jx3box.com/upload/a.webp?token=private",
+            closest: () => ({ getAttribute: () => "123" }),
         },
-        router,
-        { runtime, enabled: true, environment: "production" }
-    ),
-    null
-);
-assert(failedInstall.calls.includes("unregisterHttpObserver"));
-assert(failedInstall.calls.includes("destroy"));
-
-console.log("index observability checks passed");
+    });
+    emit({ target: { tagName: "IMG", src: "https://thirdparty.example/private.png" } });
+    await observer.flush();
+    const events = env.events();
+    assert.equal(events.length, 5);
+    const vue = events.find((e) => e.source === "vue");
+    assert.equal(vue.diagnostic.component, "Search");
+    assert.equal(vue.diagnostic.frames[0].column, 124);
+    assert.equal(vue.breadcrumbs.at(-1).action, "search");
+    assert.equal(events.find((e) => e.source === "window_error").occurrence_count, 3);
+    assert(events.some((e) => e.source === "unhandledrejection"));
+    assert(events.some((e) => e.diagnostic.resource?.post_id === 123));
+    assert(events.some((e) => e.diagnostic.resource?.host === "external"));
+    assert(
+        env.requests
+            .filter((r) => r.payload)
+            .every(
+                (r) =>
+                    r.payload.project_key === "index" &&
+                    r.payload.release === release &&
+                    r.payload.client === "mobile_web" &&
+                    r.payload.platform === "ios"
+            )
+    );
+    assert(!JSON.stringify(env.requests).includes("private"));
+    observer.destroy();
+    assert.equal(env.app.config.errorHandler, previous);
+    assert.equal(env.listeners.size, 0);
+});
+test("并发 Axios 状态独立且不改业务语义，不记录请求参数，关闭和自上报路径跳过", async () => {
+    const env = setup({ api: true });
+    env.boot();
+    const observer = env.install();
+    await tick();
+    const axios = require("axios").create({
+        baseURL: "https://cms.jx3box.com",
+        adapter: async (config) => {
+            const status = config.url.includes("fail") ? 503 : 201;
+            const response = { config, status, headers: {}, data: {} };
+            if (status === 503) throw Object.assign(new Error("failed"), { config, response });
+            return response;
+        },
+    });
+    const detach = observer.observeAxios(axios, { serviceKey: "cms" });
+    const results = await Promise.allSettled([
+        axios.get("/api/cms/posts/123?private=1"),
+        axios.get("/api/cms/fail/321"),
+        axios.get("/api/cms/system/stat/errors/batch"),
+        axios.get("/skip", { telemetry: false }),
+    ]);
+    assert.equal(results[1].status, "rejected");
+    assert.equal(results[0].value.config.headers["X-JX3BOX-Observer"], "index");
+    assert.equal(results[2].value.config.headers["X-JX3BOX-Observer"], undefined);
+    assert.equal(env.metrics.length, 2);
+    assert.equal(env.metrics.find((m) => m.outcome === "success").status, 201);
+    assert.equal(env.metrics.find((m) => m.outcome === "http_5xx").status, 503);
+    assert(!JSON.stringify(env.metrics).includes("private"));
+    detach();
+    observer.destroy();
+});
