@@ -55,11 +55,18 @@ export default {
             this.visible = false;
         },
         async init() {
+            if (!User.isLogin()) return;
             if ((this.event_status && this.event_id) || (this.event_test && User.isSuperAdmin())) {
                 console.log("尝试触发贺卡事件");
                 window.addEventListener("message", this.handleIframeMessage);
-                const res = await getEventDetail(this.event_id);
-                this.data = res.data.data;
+                try {
+                    const res = await getEventDetail(this.event_id);
+                    this.data = res.data.data;
+                } catch (err) {
+                    console.warn("获取贺卡活动详情失败", err?.data?.msg || err?.message);
+                    this.closeIframe();
+                    return;
+                }
                 if (!this.done) {
                     getBoxCoin(this.event_id)
                         .then((res) => {
@@ -101,9 +108,7 @@ export default {
         window.removeEventListener("message", this.handleIframeMessage);
     },
     mounted() {
-        if (User.isLogin()) {
-            this.init();
-        }
+        this.init();
     },
 };
 </script>
