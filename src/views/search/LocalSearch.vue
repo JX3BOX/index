@@ -60,10 +60,6 @@
 import Spark from "./Spark.vue";
 import { TopRight, User, Right } from "@element-plus/icons-vue";
 import { getSearchAnswer } from "@/service/search";
-import { summaryChoices, composeSummary } from "./localPlan";
-import { analyze, planSearch } from "./intent/plan.mjs";
-import { preloadGameNames } from "./intent/lexicon.mjs";
-import { retrieve } from "./localResults";
 
 export default {
     components: { TopRight, User, Right, Spark },
@@ -76,7 +72,7 @@ export default {
         },
     },
     props: { keyword: String, client: String },
-    emits: ["classic"],
+    emits: ["classic", "login-required"],
     data() {
         return {
             controller: new AbortController(),
@@ -98,11 +94,23 @@ export default {
         try {
             const answer = q.length <= 128 ? await getSearchAnswer(q, this.client, signal).catch(() => null) : null;
             signal.throwIfAborted();
+            if (answer?.loginRequired) {
+                this.$emit("login-required");
+                return;
+            }
             if (answer?.plan && Array.isArray(answer.cards)) {
                 this.display(answer.plan, answer);
                 return;
             }
-            // CMS 未部署或不可用时才启动原有关键词检索。
+            // 正常检索只用 CMS 返回的结果，降级时再加载关键词检索和游戏词表。
+            const [{ summaryChoices, composeSummary }, { analyze, planSearch }, { preloadGameNames }, { retrieve }] =
+                await Promise.all([
+                    import("./localPlan"),
+                    import("./intent/plan.mjs"),
+                    import("./intent/lexicon.mjs"),
+                    import("./localResults"),
+                ]);
+            signal.throwIfAborted();
             await preloadGameNames();
             signal.throwIfAborted();
             const plan = planSearch(analyze(q, this.client));
@@ -125,17 +133,23 @@ export default {
             this.failed = !!result.failed;
             this.partial = !!result.partial;
             this.loading = false;
-            const keyword = result.keyword || plan.keyword;
+            const tools = plan.tools?.length > 1 ? plan.tools : [{ ...plan, keyword: result.keyword || plan.keyword }];
+            const unique = (values) => [...new Set(values.filter(Boolean))].join("、");
+            const types = unique(tools.map(({ type }) => type));
+            const authors = unique(tools.map(({ author }) => author));
+            const keywords = unique(
+                tools.map(({ keyword, author, type }) => keyword !== author && keyword !== type && keyword)
+            );
             const client = plan.client === this.client ? "" : plan.client === "origin" ? "怀旧服" : "正式服";
             const period = plan.days
                 ? "近" + plan.days + "天"
                 : { last: "去年", this: "今年" }[plan.year] || (plan.year ? plan.year + "年" : "");
-            const subject = keyword !== plan.author && keyword !== plan.type && "检索词 " + keyword;
-            this.status = [client, plan.type, plan.author && "作者 " + plan.author, period, subject]
+            this.status = [client, types, authors && "作者 " + authors, period, keywords && "检索词 " + keywords]
                 .filter(Boolean)
                 .join(" · ");
-            if (this.cards.length) {
-                this.summary = result.summary;
+            // 确认总数为 0 时也有完整答案，不需要再显示通用的空状态。
+            if (this.cards.length || result.summary) {
+                this.summary = result.summary || "";
             } else if (this.failed) {
                 this.emptyMessage = "部分来源暂时无法访问，未找到可展示的结果。";
             } else if (result.missing === "author") {

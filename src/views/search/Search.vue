@@ -122,14 +122,20 @@ export default {
     props: {
         query: { type: Object, required: true },
         home: Boolean,
+        loggedIn: Boolean,
     },
     emits: ["navigate"],
     data() {
-        return { input: this.query.q, tabs };
+        return { input: this.query.q };
     },
     computed: {
+        tabs() {
+            return this.loggedIn ? tabs : tabs.filter((tab) => tab.type !== "classic");
+        },
         current() {
-            return tabs.find((tab) => tab.type === this.query.type) || tabs[tabs.length - 1];
+            // 游客从旧链接或历史进入 type=classic 时仍高亮「全部」。
+            const fallback = this.loggedIn ? tabs[tabs.length - 1] : tabs[0];
+            return this.tabs.find((tab) => tab.type === this.query.type) || fallback;
         },
     },
     watch: {

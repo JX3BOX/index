@@ -29,7 +29,7 @@
                 </div>
             </template>
             <div v-else class="u-summary">
-                <h2>{{ fallback ? "旧版搜索结果" : "搜索结果" }}</h2>
+                <h2>搜索结果</h2>
                 <span v-if="count" class="u-count">约 {{ count.toLocaleString() }} 条</span>
             </div>
             <div v-if="hasFilters" class="u-tools">
@@ -67,14 +67,14 @@
             <template #default="{ items }">
                 <template v-for="item in items" :key="item.mix_id">
                     <slot :item="item">
-                        <Post :item="item" :keyword="keyword" :classic="classic && !fallback" :show-client="false" />
+                        <Post :item="item" :keyword="keyword" :classic="classic" :show-client="false" />
                     </slot>
                 </template>
             </template>
             <template #empty>
                 没有找到相关{{ classic ? "结果" : "作品" }}
                 <el-button v-if="filterCount" link type="primary" @click="reset">清除筛选</el-button>
-                <el-button v-else-if="!classic" link type="primary" @click="$emit('classic')">试试旧版搜索</el-button>
+                <el-button v-else-if="!classic" link type="primary" @click="$emit('classic')">{{ classicLabel }}</el-button>
             </template>
         </ResultList>
         <p v-if="limit && count > limit" class="u-search-limit">仅展示前 {{ limit }} 条结果，可通过筛选缩小范围</p>
@@ -99,7 +99,7 @@ export default {
     props: {
         keyword: { type: String, required: true },
         classic: Boolean,
-        fallback: Boolean,
+        classicLabel: { type: String, default: "试试旧版搜索" },
         request: Function,
         scope: { type: String, required: true },
         sources: {

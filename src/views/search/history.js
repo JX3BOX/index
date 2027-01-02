@@ -5,9 +5,17 @@ import { readSearch } from "./query";
 export const HISTORY_KEY = "search_center_history";
 const LIMIT = 100;
 
+export function isSearchLoggedIn() {
+    try {
+        return User.isLogin();
+    } catch {
+        return false;
+    }
+}
+
 export function historyOwner() {
     try {
-        return User.isLogin() ? String(User.getInfo().uid || "") : "";
+        return isSearchLoggedIn() ? String(User.getInfo().uid || "") : "";
     } catch {
         // 浏览器禁用存储时，当前页仍可搜索。
         return "";

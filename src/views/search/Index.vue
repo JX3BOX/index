@@ -42,25 +42,26 @@
             </div>
             <header class="m-search-header m-search-wrap">
                 <h1 v-if="home"><Spark />侠士，今天想找什么？</h1>
-                <Search ref="search" :query="query" :home="home" @navigate="navigate" />
+                <Search ref="search" :query="query" :home="home" :logged-in="loggedIn" @navigate="navigate" />
             </header>
             <main v-if="!home" class="m-search-wrap" @pointerover="sparkleRow" @pointerout="leaveRow">
                 <div ref="stars" class="m-search-stars" aria-hidden="true"></div>
-                <Showcase v-if="mock" :query="query" :show-namespace="showNamespace" @navigate="navigate" />
+                <Showcase v-if="mock" :query="resultQuery" :show-namespace="showNamespace" @navigate="navigate" />
                 <template v-else>
                     <Namespace v-if="showNamespace" :key="q" :keyword="q" />
                     <LocalSearch
-                        v-if="type === 'all'"
+                        v-if="resultQuery.type === 'all'"
                         :key="siteClient + ':' + q"
                         :keyword="q"
                         :client="siteClient"
                         @classic="navigate({ type: 'classic', scope: '' })"
+                        @login-required="loggedIn = false"
                     />
                     <ContentResults
-                        v-else-if="['all', 'post', 'classic'].includes(type)"
-                        :key="type + ':' + q"
-                        :classic="type !== 'post'"
-                        :fallback="type === 'all'"
+                        v-else-if="['post', 'classic'].includes(resultQuery.type)"
+                        :key="resultQuery.type + ':' + q"
+                        :classic="resultQuery.type === 'classic'"
+                        :classic-label="loggedIn ? '试试旧版搜索' : '试试全部搜索'"
                         :keyword="q"
                         :scope="scope"
                         @scope="navigate({ scope: $event })"
@@ -107,7 +108,7 @@ import Wiki from "./Wiki.vue";
 import Google from "./Google.vue";
 import { leaveRow, sparkle } from "./sparkle";
 import { readSearch, searchUrl } from "./query";
-import { HISTORY_KEY, historyOwner, SearchHistory } from "./history";
+import { HISTORY_KEY, historyOwner, isSearchLoggedIn, SearchHistory } from "./history";
 
 // 只在本地开发服务引用示例，生产入口没有加载样例的路径。
 const Showcase =
@@ -141,6 +142,7 @@ export default {
             drawer: false,
             development: Boolean(Showcase),
             mock: false,
+            loggedIn: isSearchLoggedIn(),
             history: new SearchHistory(),
             trackingPreview: isTrackingPreview(),
         };
@@ -156,13 +158,16 @@ export default {
         query() {
             return { q: this.q, type: this.type, scope: this.scope, client: this.siteClient };
         },
+        resultQuery() {
+            // 游客的地址和历史仍是「全部」，只切换实际执行的检索。
+            return !this.loggedIn && this.type === "all" ? { ...this.query, type: "classic" } : this.query;
+        },
         home() {
             return !this.q && !this.mock;
         },
     },
     created() {
         this.syncLocation();
-        if (!this.mock) import("./intent/lexicon.mjs").then(({ preloadGameNames }) => preloadGameNames()).catch(() => {});
         this.history.sync();
         // 公共头通过 GET 表单打开搜索页，刷新与前进后退不重复添加。
         if (!this.mock && this.q && performance.getEntriesByType("navigation")[0]?.type === "navigate") {
@@ -191,10 +196,15 @@ export default {
             if (!this.mobile) this.drawer = false;
         },
         storageChanged(event) {
+            if ([null, "logged_in", "token", "created_at"].includes(event.key)) this.loggedIn = isSearchLoggedIn();
             if ([null, HISTORY_KEY, "logged_in", "uid"].includes(event.key)) this.refreshHistory();
         },
         refreshHistory() {
-            if (this.history.owner !== historyOwner()) this.history = new SearchHistory();
+            // 同一账号的令牌已被 CMS 拒绝时，窗口重新聚焦不能重新启用综合搜索。
+            if (this.history.owner !== historyOwner()) {
+                this.loggedIn = isSearchLoggedIn();
+                this.history = new SearchHistory();
+            }
             this.history.sync();
         },
         shortcut(event) {
@@ -239,13 +249,14 @@ export default {
             document.title = q ? `${q} - 魔盒搜索` : "搜索中心 - 剑网3魔盒";
         },
         navigate(change) {
+            if (historyOwner() !== this.history.owner) this.refreshHistory();
+            if (!this.loggedIn && change.type === "classic") change = { ...change, type: "all" };
             const url = searchUrl(location.href, { ...this.query, ...change }, this.siteClient);
             if (url !== location.href) {
                 window.history.pushState(null, "", url);
                 this.syncLocation();
             }
             if (this.q && !this.mock) {
-                if (historyOwner() !== this.history.owner) this.refreshHistory();
                 this.history.change("add", this.query);
             }
             window.scrollTo(0, 0);
