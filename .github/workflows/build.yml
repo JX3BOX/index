@@ -26,14 +26,25 @@ jobs:
               run: node build/verify-private-maps.js
             - name: Upload private source maps to NJ2
               if: steps.maps.outputs.release != ''
-              uses: appleboy/scp-action@v0.1.7
-              with:
-                  host: ${{ secrets.HOST_NANJING2 }}
-                  username: ${{ secrets.DEPLOY_USER }}
-                  key: ${{ secrets.DEPLOY_KEY }}
-                  source: "tmp/private-maps/${{ steps.maps.outputs.release }}"
-                  strip_components: 2
-                  target: /var/lib/jx3box/client-errors/index
+              shell: bash
+              env:
+                  MAP_RELEASE: ${{ steps.maps.outputs.release }}
+                  MAP_HOST: ${{ secrets.HOST_NANJING2 }}
+                  MAP_USER: ${{ secrets.DEPLOY_USER }}
+                  MAP_KEY: ${{ secrets.DEPLOY_KEY }}
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  [[ "$MAP_RELEASE" =~ ^index\.[0-9]{13}\.[0-9a-f]{12}$ ]]
+                  test -s "tmp/private-maps/$MAP_RELEASE/manifest.json"
+                  work=$(mktemp -d)
+                  trap 'rm -rf "$work"' EXIT
+                  printf '%s\n' "$MAP_KEY" > "$work/key"
+                  ssh-keyscan -T 15 -t ed25519 "$MAP_HOST" 2>/dev/null > "$work/hosts"
+                  test "$(ssh-keygen -lf "$work/hosts" | awk '{print $2}' | sort -u)" = 'SHA256:+by0OwSARRZiUVckda4hdr9kDmmOm7n5nAE0kk0H9YY'
+                  tar -C tmp/private-maps -cf - "$MAP_RELEASE" | ssh -i "$work/key" -o BatchMode=yes \
+                    -o UserKnownHostsFile="$work/hosts" -o StrictHostKeyChecking=yes "$MAP_USER@$MAP_HOST" \
+                    "set -e; umask 077; cd /var/lib/jx3box/client-errors/index; tar -xf -; test -s '$MAP_RELEASE/manifest.json'"
 
             - name: Github Pages
               uses: JamesIves/github-pages-deploy-action@releases/v3
