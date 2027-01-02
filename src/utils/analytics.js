@@ -56,7 +56,7 @@ export function resolveWebVersion(runtime = window) {
     );
 }
 
-function createHeadersProvider(runtime) {
+export function createHeadersProvider(runtime) {
     return function analyticsHeaders() {
         try {
             const token =

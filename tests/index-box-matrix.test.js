@@ -25,6 +25,7 @@ const localStorage = {
 };
 
 const moduleMocks = {
+    "@/utils/observability": { captureException() {} },
     lodash: require("lodash"),
     "@/assets/data/box.json": require("../src/assets/data/box.json"),
     "@jx3box/jx3box-common/js/utils": { buildTarget: () => "_blank" },

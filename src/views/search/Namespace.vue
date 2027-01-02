@@ -11,6 +11,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { Postcard, TopRight } from "@element-plus/icons-vue";
 import { getNamespace } from "@/service/search";
 
@@ -41,7 +42,8 @@ export default {
             if (signal.aborted) return;
             const record = data.data;
             if (record?.key?.toLowerCase() === this.keyword.toLowerCase()) this.record = record;
-        } catch {
+        } catch (error) {
+            if (!signal.aborted) captureException(error, { action: "search" });
             // 铭牌独立加载，未命中或不可用时不打断主搜索。
         }
     },

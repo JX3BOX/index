@@ -15,6 +15,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { $node, $cms } from "@jx3box/jx3box-common/js/api";
 import JX3BOX from "@jx3box/jx3box-common/data/jx3box";
 const { __imgPath } = JX3BOX;
@@ -167,6 +168,7 @@ export default {
                 await Promise.all([this.loadBosses(), this.loadEffects()]);
                 await this.loadMap();
             } catch (e) {
+                captureException(e, { action: "load_list" });
                 console.error("[BaizhanDialog] loadData error:", e);
             } finally {
                 this.loading = false;

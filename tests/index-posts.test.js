@@ -41,6 +41,7 @@ vm.runInNewContext(commonUtilsCode, {
 });
 
 const moduleMocks = {
+    "@/utils/observability": { captureException() {} },
     "@/service/index": { getPosts: async () => ({}), getFeedList: async () => ({}) },
     "@/service/community": { getTopicBucket: async () => ({}), getMixLatest: async () => ({}) },
     "@jx3box/jx3box-common/js/utils": {

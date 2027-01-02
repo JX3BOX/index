@@ -6,6 +6,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { getBoxCoin, getEventDetail } from "@/service/index";
 import User from "@jx3box/jx3box-common/js/user";
 
@@ -55,11 +56,19 @@ export default {
             this.visible = false;
         },
         async init() {
+            if (!User.isLogin()) return;
             if ((this.event_status && this.event_id) || (this.event_test && User.isSuperAdmin())) {
                 console.log("尝试触发贺卡事件");
                 window.addEventListener("message", this.handleIframeMessage);
-                const res = await getEventDetail(this.event_id);
-                this.data = res.data.data;
+                try {
+                    const res = await getEventDetail(this.event_id);
+                    this.data = res.data.data;
+                } catch (err) {
+                    captureException(err, { action: "load_list" });
+                    console.warn("获取贺卡活动详情失败", err?.data?.msg || err?.message);
+                    this.closeIframe();
+                    return;
+                }
                 if (!this.done) {
                     getBoxCoin(this.event_id)
                         .then((res) => {
@@ -71,6 +80,7 @@ export default {
                             this.record_id = res.data?.data?.trigger_log_id || 0;
                         })
                         .catch((err) => {
+                            captureException(err, { action: "load_list" });
                             console.log("贺卡触发失败", err);
                             this.closeIframe();
                         });
@@ -101,9 +111,7 @@ export default {
         window.removeEventListener("message", this.handleIframeMessage);
     },
     mounted() {
-        if (User.isLogin()) {
-            this.init();
-        }
+        this.init();
     },
 };
 </script>

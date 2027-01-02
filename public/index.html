@@ -6,6 +6,9 @@
         <meta name="viewport" content="width=device-width,initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
         <meta name="renderer" content="webkit" />
         <title><%= htmlWebpackPlugin.options.title %></title>
+        <% if (htmlWebpackPlugin.options.errorBootstrap) { %>
+        <script><%= htmlWebpackPlugin.options.errorBootstrap %></script>
+        <% } %>
         <link rel="icon" href="<%= BASE_URL %>favicon.ico" />
         <!-- 主屏幕资源保持同源，生产环境的 BASE_URL 指向 CDN。 -->
         <% const appPath = BASE_URL === "/" ? "/" : "/index/"; %>

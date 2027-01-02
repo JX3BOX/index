@@ -378,9 +378,15 @@ test("应用入口与页面渲染使用同一布局版本，预览只监听文�
     const stop = installPreviewBridge(env.runtime, { isConnected: true }, { getLayoutVersion: () => version });
     env.listeners.get("message")({
         source: env.runtime.parent,
+        origin: "https://www.jx3box.com",
+        data: { type: "jx3box:tracking-preview:hello" },
+    });
+    env.listeners.get("message")({
+        source: env.runtime.parent,
         origin: "https://os.jx3box.com",
         data: { type: "jx3box:tracking-preview:hello" },
     });
+    assert.equal(messages.length, 1, "预览只响应实际部署的管理端来源");
     assert.equal(messages[0].layout_version, "index-home-v2");
     assert.equal(messages[0].height, 3000);
     assert.equal(messages[0].scroll_y, 0);
@@ -388,7 +394,7 @@ test("应用入口与页面渲染使用同一布局版本，预览只监听文�
     version = "web-v1";
     env.listeners.get("message")({
         source: env.runtime.parent,
-        origin: "https://os.jx3box.com",
+        origin: "https://www.jx3box.com",
         data: { type: "jx3box:tracking-preview:hello" },
     });
     assert.equal(messages[1].layout_version, "web-v1");
@@ -400,7 +406,7 @@ test("应用入口与页面渲染使用同一布局版本，预览只监听文�
     };
     const scrollRequest = {
         source: env.runtime.parent,
-        origin: "https://os.jx3box.com",
+        origin: "https://www.jx3box.com",
         data: { type: "jx3box:tracking-preview:scroll", top: 5000 },
     };
     env.listeners.get("message")({ ...scrollRequest, origin: "https://elsewhere.example" });

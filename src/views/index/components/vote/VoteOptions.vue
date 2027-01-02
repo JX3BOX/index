@@ -11,7 +11,7 @@
             </defs>
         </svg>
         <ul class="m-quick-vote__list">
-            <li v-for="(item, index) in items" :key="item.id" class="m-quick-vote__option">
+            <li v-for="(item, index) in orderedItems" :key="item.id" class="m-quick-vote__option">
                 <component
                     :is="authorLink(item) ? 'a' : 'span'"
                     class="u-avatar"
@@ -89,6 +89,7 @@
 </template>
 
 <script>
+import shuffle from "lodash/shuffle";
 import { Clock, Loading } from "@element-plus/icons-vue";
 import { showAvatar } from "@jx3box/jx3box-common/js/utils";
 
@@ -109,7 +110,16 @@ export default {
         pending: [Number, String],
     },
     emits: ["vote"],
+    data() {
+        // 每次挂载只打乱一次，投票后按选项 ID 保留展示顺序。
+        const order = shuffle(this.items).map((item, index) => [String(item.id), index]);
+        return { itemOrder: new Map(order) };
+    },
     computed: {
+        orderedItems() {
+            const rank = (item) => this.itemOrder.get(String(item.id)) ?? this.itemOrder.size;
+            return [...this.items].sort((a, b) => rank(a) - rank(b));
+        },
         total() {
             return this.items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
         },

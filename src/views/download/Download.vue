@@ -255,6 +255,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import QrcodeVue from "qrcode.vue";
 import CommonHeader from "@/components/IndexHeader";
 import { getGlobalConfig } from "@jx3box/jx3box-ui/service/header";
@@ -333,7 +334,8 @@ export default {
                 .then((config) => {
                     this.appConfig = config || {};
                 })
-                .catch(() => {
+                .catch((error) => {
+                    captureException(error, { action: "load_list" });
                     this.appConfig = {};
                 })
                 .finally(() => {

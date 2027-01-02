@@ -35,12 +35,18 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { Histogram } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import User from "@jx3box/jx3box-common/js/user";
 import { getLatestVote, getMyVoteHistory, getVoteProgram, submitVote } from "@/service/vote";
 import { needsTeahouseVote, getVoteState, isPublicVote, isVoteOpen, nextVoteChange, voteDate } from "@/utils/vote";
 import VoteOptions from "./VoteOptions.vue";
+
+function voteFallback(error) {
+    captureException(error, { action: "load_list" });
+    return null;
+}
 
 function needsItems(program) {
     return program?.vote_item_count > 0 && !program.vote_items?.length;
@@ -136,13 +142,13 @@ export default {
             this.loading = false;
         },
         async loadProgram(revision) {
-            let program = await getLatestVote().catch(() => null);
+            let program = await getLatestVote().catch(voteFallback);
             if (revision !== this.revision || !isPublicVote(program)) return null;
 
             const now = Date.now();
             let changeAt = nextVoteChange(program, now);
             if (needsTeahouseVote(program, now)) {
-                const teahouse = await getVoteProgram(33).catch(() => null);
+                const teahouse = await getVoteProgram(33).catch(voteFallback);
                 if (revision !== this.revision) return null;
                 if (isPublicVote(teahouse) && nextVoteChange(teahouse, now) > now) {
                     program = teahouse;
@@ -152,12 +158,12 @@ export default {
             const delay = changeAt - Date.now();
             if (delay > 0) this.timer = setTimeout(this.load, Math.min(delay, 2147483647));
             if (needsItems(program) && isVoteOpen(program, now)) {
-                program = await getVoteProgram(program.id).catch(() => null);
+                program = await getVoteProgram(program.id).catch(voteFallback);
             }
             if (revision !== this.revision || !isPublicVote(program) || !program.title?.trim()) return null;
             if (!isVoteOpen(program) || !program.vote_items?.length) return program;
 
-            const history = this.loggedIn ? await getMyVoteHistory(program.id).catch(() => null) : [];
+            const history = this.loggedIn ? await getMyVoteHistory(program.id).catch(voteFallback) : [];
             if (revision !== this.revision || !isVoteOpen(program)) return null;
             if (!history) this.loadError = this.$t("index.vote.historyError");
             this.history = history || [];
@@ -194,7 +200,7 @@ export default {
                 this.history.push({ vote_item_id: item.id, daily_date: voteDate() });
                 ElMessage.success(this.$t("index.vote.success"));
                 // 投票后才公开结果的活动需要重新获取所有选项的票数。
-                const updated = await getVoteProgram(id).catch(() => null);
+                const updated = await getVoteProgram(id).catch(voteFallback);
                 if (revision !== this.revision) return;
                 if (!updated) {
                     this.loadError = this.$t("index.vote.resultsError");
@@ -202,6 +208,7 @@ export default {
                     this.program = isPublicVote(updated) && updated.title?.trim() ? updated : null;
                 }
             } catch (error) {
+                captureException(error, { action: "submit" });
                 if (revision !== this.revision) return;
                 const data = error?.response?.data || error?.data;
                 ElMessage.error(data?.msg || data?.message || this.$t("index.vote.failed"));

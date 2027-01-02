@@ -91,6 +91,7 @@ function loadComponent({ getHomeReputation = async () => ({}), getItems = async 
     };
 
     const moduleMocks = {
+        "@/utils/observability": { captureException() {} },
         "@/utils/day": dayjsMock,
         "@/service/spider": { getHomeReputation, getItems },
         "@jx3box/jx3box-common/js/utils": commonUtilsModule.exports,

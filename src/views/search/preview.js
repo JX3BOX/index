@@ -1,3 +1,4 @@
+import { captureException } from "@/utils/observability";
 function exact(group, item, key) {
     if (group.params.scope) {
         const title = item.display_name || item.key || item.title;
@@ -37,7 +38,8 @@ export function runPreview(groups, receive) {
             const result = await group.request({ ...group.params, signal }, 1);
             if (signal.aborted) return;
             row = previewResult(group, result);
-        } catch {
+        } catch (error) {
+            if (!signal.aborted) captureException(error, { action: "search" });
             row = { ...group, failed: true };
         }
         if (!signal.aborted) receive(row);

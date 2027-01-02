@@ -24,12 +24,13 @@
         <div ref="footerAnchor" style="display: none"></div>
 
         <Festival />
-        <ForceAlert />
+        <ForceAlert @settled="startGuide" />
         <ImportantMsg />
     </div>
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import IndexHeader from "@/components/IndexHeader";
 import IndexLeftSidebar from "@/components/IndexLeftSidebar.vue";
 
@@ -86,6 +87,20 @@ export default {
     },
     watch: {},
     methods: {
+        async startGuide() {
+            if (isApp() || this.trackingPreview) return;
+            await this.$nextTick();
+            let viewed = localStorage.getItem("new_user_guide");
+            if (User.isLogin()) {
+                const result = await getMeta("new_user_guide").catch((error) => {
+                    captureException(error, { action: "load_list" });
+                    return null;
+                });
+                if (!result) return;
+                viewed = result.data?.data;
+            }
+            if (!Number(viewed) && this.$el?.isConnected) driver.drive();
+        },
         syncFooterPosition() {
             const main = this.$refs.main;
             const root = this.$el;
@@ -129,22 +144,6 @@ export default {
     mounted: function () {
         this.syncFooterPosition();
         window.addEventListener("resize", this.handleResize);
-
-        if (!isApp() && !this.trackingPreview) {
-            this.$nextTick(() => {
-                if (User.isLogin()) {
-                    getMeta("new_user_guide").then((res) => {
-                        const val = ~~res?.data?.data;
-                        if (!val) driver.drive();
-                    });
-                } else {
-                    const key = "new_user_guide";
-                    const isShow = localStorage.getItem(key);
-                    if (~~isShow) return;
-                    driver.drive();
-                }
-            });
-        }
 
         if (location.href.indexOf("index/feature") > -1) {
             location.href = "/notice?tab=feature";

@@ -1,3 +1,4 @@
+import { captureException } from "@/utils/observability";
 import { getClassic, getWorks, getGameResults } from "@/service/search";
 import { searchBox, boxTypes } from "@/service/box-search";
 import { searchDatabase } from "@/service/database-search";
@@ -171,11 +172,15 @@ export async function retrieve(plan, signal) {
     const results = await Promise.allSettled(requests.map(execute));
     signal.throwIfAborted();
     const rows = results.flatMap((result) => result.value || []);
+    for (const result of results) {
+        if (result.status === "rejected") captureException(result.reason, { action: "search" });
+    }
     let failed = results.some((result) => result.status === "rejected");
     if (all && rows.length < 3 && !plan.days && !plan.year) {
         try {
             rows.push(...(await execute(routes.旧版)));
-        } catch {
+        } catch (error) {
+            if (!signal.aborted) captureException(error, { action: "search" });
             failed = true;
         }
     }

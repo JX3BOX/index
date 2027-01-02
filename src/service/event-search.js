@@ -1,3 +1,4 @@
+import { captureException } from "@/utils/observability";
 import { $cms } from "@jx3box/jx3box-common/js/api";
 import jx3box from "@jx3box/jx3box-common/data/jx3box.json";
 import { getClientRoot } from "@/utils/game-client";
@@ -9,7 +10,7 @@ function catalog(path, params) {
         const request = $cms({ mute: true })
             .get(path, { params })
             .then(({ data }) => {
-                if (data.code || !data.data) throw new Error("活动目录不可用");
+                if (data.code || !data.data) throw Object.assign(new Error("活动目录不可用"), { isBusinessError: true });
                 return data.data;
             })
             .catch((error) => {
@@ -52,7 +53,10 @@ async function eventRows(item, root) {
     const base = { url, image, title: item.name, rowKey: item.id };
     if (path === "/event/jbsci" || path === "/event/bigbang") {
         // 年份目录临时失败时仍可打开专题首页。
-        const years = await archiveYears(path).catch(() => []);
+        const years = await archiveYears(path).catch((error) => {
+            captureException(error, { action: "search" });
+            return [];
+        });
         const tab = path === "/event/jbsci" ? "tab=articles&" : "";
         if (years.length) {
             return years.map((year) => ({

@@ -41,6 +41,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 export default {
     name: "ResultList",
     props: {
@@ -104,7 +105,8 @@ export default {
                 this.pageTotal = Math.min(result.total, result.pageLimit ?? result.total);
                 this.per = result.per;
                 this.$emit("loaded", result);
-            } catch {
+            } catch (error) {
+                captureException(error, { action: "search" });
                 if (id === this.requestId) this.error = { page };
             } finally {
                 if (id === this.requestId) this.loading = false;

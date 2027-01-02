@@ -15,6 +15,7 @@ function loadSource(file, imports = {}, nodeEnv = process.env.NODE_ENV) {
         plugins: [require("@babel/plugin-transform-modules-commonjs")],
     });
     const exports = {};
+    imports["@/utils/observability"] ||= { captureException() {} };
     if (script.includes('from "./gameRecords"')) {
         imports["./gameRecords"] = loadSource("views/search/gameRecords.js", imports, nodeEnv);
     }

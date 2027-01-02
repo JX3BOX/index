@@ -119,6 +119,7 @@
 </template>
 
 <script>
+import { captureException } from "@/utils/observability";
 import { getPosts, getFeedList } from "@/service/index";
 import { getTopicBucket, getMixLatest } from "@/service/community";
 import { buildTarget, showAvatar, getLink, getTypeLabel } from "@jx3box/jx3box-common/js/utils";
@@ -393,6 +394,7 @@ export default {
                 const res = await getTopicBucket({ type: "community" });
                 this.categoryList = res?.data?.data || [];
             } catch (e) {
+                captureException(e, { action: "load_list" });
                 this.categoryList = [];
             }
         },
@@ -465,7 +467,10 @@ export default {
                     tasks.push(this.loadFeed(true, client));
                 }
 
-                await Promise.allSettled(tasks);
+                const results = await Promise.allSettled(tasks);
+                for (const result of results) {
+                    if (result.status === "rejected") captureException(result.reason, { action: "load_list" });
+                }
             } finally {
                 if (client !== this.client) return;
                 this.loading = false;

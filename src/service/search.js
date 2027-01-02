@@ -152,7 +152,7 @@ export async function getGameResults({ keyword, client, kind, per, preview, curs
     }
     const { data } = await $node({ mute: true }).get(path, { params, signal });
     const list = achievement ? data.data?.achievements : data.data?.data;
-    if (!Array.isArray(list)) throw new Error("游戏数据查询失败");
+    if (!Array.isArray(list)) throw Object.assign(new Error("游戏数据查询失败"), { isBusinessError: !!data.code });
     if (kind === "item" && !preview) {
         // 物品百科游标翻页时，total 是该游标后的剩余条数（包含当前页）。
         const remaining = data.data.total;
